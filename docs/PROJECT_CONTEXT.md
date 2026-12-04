@@ -35,7 +35,7 @@ A Roblox collect-and-steal **simulation** game. You're a comet hunter: comets fa
 - **Player attributes:** Rate, SpeedLevel, Pads, CometCount, ShieldUntil, FreeShieldReadyAt, StarterPackBought, TutorialDone, BoostUntil, Discovered, Carrying, PlotIndex, TotalEarned, `Up_<UpgradeKey>`, ObsLevel. Workspace attribute: `NextShowerAt`.
 - **DataStores:** `CatchAComet_v1` (key `player_<UserId>`), and the OrderedDataStores `CatchAComet_TopEarned_v1` and `CatchAComet_TopIncome_v1`.
 - **Observatory upgrades:** Telescope, Refinery, Tractor, ShieldGen, Alarm, Vault, Uplink. Pads 3–12.
-- Script copies on disk: the **git repo** `D:\Roblox games\CatchAComet` in Rojo layout (`src/ReplicatedStorage`, `src/ServerScriptService`, `src/StarterPlayer/StarterPlayerScripts`, `default.project.json`), kept byte-identical with Studio. GitHub remote: **private `mikeyislost/catch-a-comet`, not created yet** (see §8).
+- Script copies on disk: the **git repo** `D:\Roblox games\CatchAComet` in Rojo layout (`src/ReplicatedStorage`, `src/ServerScriptService`, `src/StarterPlayer/StarterPlayerScripts`, `default.project.json`), kept byte-identical with Studio. GitHub (private): **https://github.com/mikeyislost/catch-a-comet**, branch `main`. mikey pushes (Claude Code on this PC isn't allowed to push), so the latest commit there may lag the local repo by a change set.
 
 ## 4. World layout (studs)
 - Crater radius 85 at the origin, with a glowing impact core (radius 13). Ground top is y = 0.
@@ -78,7 +78,7 @@ A Roblox collect-and-steal **simulation** game. You're a comet hunter: comets fa
   - Product icons: `D:\Roblox games\CatchAComet\icons\`
 
 ## 8. Known limits
-- **GitHub remote not set up yet.** The local repo exists and is committed, but the GitHub CLI isn't installed on the PC and the private repo hasn't been created. Until it's pushed, ChatGPT can't see the code unless mikey pastes or uploads files.
+- The code is on GitHub at https://github.com/mikeyislost/catch-a-comet (private). ChatGPT reads it through its GitHub integration if mikey grants it access to the repo. Pushes are done by mikey.
 - ChatGPT can't be triggered from Obsidian. Every handoff goes through mikey (see [[Workflow]]).
 - Claude can't watch the Studio viewport while the Studio window is minimized (screenshots come out blank).
 - Nothing is published. Publishing, game settings and Robux products are the owner's call.
