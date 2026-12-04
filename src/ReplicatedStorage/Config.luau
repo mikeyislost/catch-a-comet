@@ -84,6 +84,107 @@ function Config.UpgradeCost(def, level: number): number
 	return math.floor(def.Base * def.Growth ^ level)
 end
 
+-- Customization ---------------------------------------------------------------
+-- Cosmetics are bought with Stardust (Price) or Robux (Premium = key into
+-- Config.PremiumProducts). The first item in each category is the free default.
+-- Owned/equipped items are saved per player in PlayerData.Cosmetics.
+
+local RGB = Color3.fromRGB
+
+Config.CosmeticCategories = {
+	{ Key = "Theme", Name = "Themes" },
+	{ Key = "Dome", Name = "Domes" },
+	{ Key = "Trim", Name = "Trim" },
+	{ Key = "Pad", Name = "Pads" },
+	{ Key = "Portal", Name = "Portal" },
+	{ Key = "Sign", Name = "Sign" },
+	{ Key = "Trail", Name = "Trail" },
+	{ Key = "Bonker", Name = "Bonker" },
+}
+
+Config.Cosmetics = {
+	Theme = {
+		{ Key = "Classic", Name = "Classic", Price = 0, Desc = "Your plot's own color" },
+		{ Key = "Lunar", Name = "Lunar Base", Price = 1500, Desc = "Grey moon-rock and concrete", Floor = { RGB(150, 150, 160), Enum.Material.Slate }, Wall = { RGB(110, 110, 120), Enum.Material.Concrete } },
+		{ Key = "NeonNight", Name = "Neon Night", Price = 5000, Desc = "Black glass with cyan neon", Floor = { RGB(20, 20, 35), Enum.Material.Glass }, Wall = { RGB(15, 15, 25), Enum.Material.Metal }, Trim = RGB(0, 255, 255) },
+		{ Key = "Crystal", Name = "Crystal Cavern", Price = 12000, Desc = "Icy crystal floor", Floor = { RGB(150, 220, 255), Enum.Material.Ice }, Wall = { RGB(100, 160, 220), Enum.Material.Glass }, Trim = RGB(160, 230, 255) },
+		{ Key = "Volcanic", Name = "Volcanic", Price = 20000, Desc = "Basalt with lava trim", Floor = { RGB(50, 35, 35), Enum.Material.Basalt }, Wall = { RGB(40, 25, 25), Enum.Material.Basalt }, Trim = RGB(255, 110, 40) },
+		{ Key = "Golden", Name = "Golden Age", Price = 50000, Desc = "Gold and marble", Floor = { RGB(230, 190, 90), Enum.Material.Foil }, Wall = { RGB(200, 160, 70), Enum.Material.Marble }, Trim = RGB(255, 230, 140) },
+		{ Key = "Nebula", Name = "Nebula", Premium = "ThemeNebula", Desc = "Deep-space glass, pink neon", Floor = { RGB(70, 30, 110), Enum.Material.Glass }, Wall = { RGB(50, 20, 80), Enum.Material.Glass }, Trim = RGB(255, 80, 200) },
+	},
+	Dome = {
+		{ Key = "Classic", Name = "Classic", Price = 0, Desc = "White metal dome" },
+		{ Key = "Glass", Name = "Glass", Price = 2000, Desc = "See-through glass dome", Color = RGB(180, 220, 255), Material = Enum.Material.Glass, Transparency = 0.35 },
+		{ Key = "Copper", Name = "Copper", Price = 4000, Desc = "Warm copper plating", Color = RGB(190, 110, 70), Material = Enum.Material.Metal },
+		{ Key = "Ringed", Name = "Ringed", Price = 8000, Desc = "A glowing planet ring", Ring = true },
+		{ Key = "CrystalDome", Name = "Crystal", Price = 15000, Desc = "Glowing crystal dome", Color = RGB(120, 230, 255), Material = Enum.Material.Neon, Transparency = 0.3 },
+		{ Key = "Galaxy", Name = "Galaxy", Premium = "DomeGalaxy", Desc = "Purple galaxy with a ring", Color = RGB(90, 40, 160), Material = Enum.Material.Neon, Ring = true },
+	},
+	Trim = {
+		{ Key = "Plot", Name = "Plot Color", Price = 0, Desc = "Matches your plot" },
+		{ Key = "Gold", Name = "Gold", Price = 500, Color = RGB(255, 200, 60) },
+		{ Key = "Cyan", Name = "Cyan", Price = 500, Color = RGB(0, 230, 255) },
+		{ Key = "Pink", Name = "Pink", Price = 500, Color = RGB(255, 90, 200) },
+		{ Key = "Lime", Name = "Lime", Price = 500, Color = RGB(140, 255, 80) },
+		{ Key = "White", Name = "White", Price = 500, Color = RGB(255, 255, 255) },
+		{ Key = "Red", Name = "Red", Price = 500, Color = RGB(255, 60, 60) },
+	},
+	Pad = {
+		{ Key = "Metal", Name = "Metal", Price = 0, Desc = "Standard pads" },
+		{ Key = "CrystalPad", Name = "Crystal", Price = 3000, Color = RGB(120, 230, 255), Material = Enum.Material.Neon, Transparency = 0.3 },
+		{ Key = "Holo", Name = "Hologram", Price = 6000, Color = RGB(120, 255, 220), Material = Enum.Material.ForceField },
+		{ Key = "GoldPad", Name = "Gold", Price = 15000, Color = RGB(255, 200, 60), Material = Enum.Material.Foil },
+	},
+	Portal = {
+		{ Key = "Cyan", Name = "Cyan Ring", Price = 0, Desc = "Standard drop zone" },
+		{ Key = "Vortex", Name = "Vortex", Price = 4000, Color = RGB(170, 90, 255), Fx = "Vortex" },
+		{ Key = "Starburst", Name = "Starburst", Price = 8000, Color = RGB(255, 200, 60), Fx = "Starburst" },
+		{ Key = "GalaxyPortal", Name = "Galaxy", Premium = "PortalGalaxy", Color = RGB(255, 80, 200), Fx = "Galaxy" },
+	},
+	Sign = {
+		{ Key = "White", Name = "White", Price = 0 },
+		{ Key = "Gold", Name = "Gold", Price = 1000, Color = RGB(255, 200, 60) },
+		{ Key = "Cyan", Name = "Cyan", Price = 1000, Color = RGB(0, 230, 255) },
+		{ Key = "Pink", Name = "Pink", Price = 1000, Color = RGB(255, 90, 200) },
+	},
+	Trail = {
+		{ Key = "None", Name = "None", Price = 0, Desc = "No trail while carrying" },
+		{ Key = "Sparkles", Name = "Sparkles", Price = 2500, Desc = "White sparkles behind your comet" },
+		{ Key = "Stardust", Name = "Stardust", Price = 6000, Desc = "A long trail of golden dust" },
+		{ Key = "Rainbow", Name = "Rainbow", Premium = "TrailRainbow", Desc = "Every color at once" },
+	},
+	Bonker = {
+		{ Key = "Classic", Name = "Classic", Price = 0, Desc = "The trusty pink bonker" },
+		{ Key = "StarWand", Name = "Star Wand", Price = 3000, Desc = "A glowing star on a stick" },
+		{ Key = "Hammer", Name = "Hammer", Price = 7000, Desc = "Heavy-duty bonking" },
+		{ Key = "Chicken", Name = "Rubber Chicken", Premium = "BonkerChicken", Desc = "Maximum humiliation" },
+	},
+}
+
+-- Robux-only cosmetics. Id 0 = not created yet (needs mikey's OK to create);
+-- the menu shows "coming soon" until an Id is filled in.
+Config.PremiumProducts = {
+	ThemeNebula = { Id = 0, Price = 149, Item = "Theme.Nebula" },
+	DomeGalaxy = { Id = 0, Price = 99, Item = "Dome.Galaxy" },
+	PortalGalaxy = { Id = 0, Price = 79, Item = "Portal.GalaxyPortal" },
+	TrailRainbow = { Id = 0, Price = 99, Item = "Trail.Rainbow" },
+	BonkerChicken = { Id = 0, Price = 129, Item = "Bonker.Chicken" },
+}
+
+function Config.GetCosmetic(category: string, key: string)
+	for _, item in Config.Cosmetics[category] or {} do
+		if item.Key == key then
+			return item
+		end
+	end
+	return nil
+end
+
+function Config.DefaultCosmetic(category: string): string
+	local list = Config.Cosmetics[category]
+	return list and list[1].Key or ""
+end
+
 -- A comet bumped off a full base (or sold) is worth this many seconds of its income.
 Config.ReplaceSellSeconds = 30
 

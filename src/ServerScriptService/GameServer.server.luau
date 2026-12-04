@@ -93,6 +93,73 @@ local function incomeRate(data): number
 	return total * (1 + 0.1 * upLevel(data, "Refinery"))
 end
 
+-- Cosmetics data helpers --------------------------------------------------------
+
+local function cosmeticsOf(data)
+	data.Cosmetics = data.Cosmetics or { Owned = {}, Equipped = {} }
+	data.Cosmetics.Owned = data.Cosmetics.Owned or {}
+	data.Cosmetics.Equipped = data.Cosmetics.Equipped or {}
+	return data.Cosmetics
+end
+
+local function equipped(data, category: string): string
+	local key = cosmeticsOf(data).Equipped[category]
+	if key and Config.GetCosmetic(category, key) then
+		return key
+	end
+	return Config.DefaultCosmetic(category)
+end
+
+local function owns(data, category: string, key: string): boolean
+	if key == Config.DefaultCosmetic(category) then
+		return true
+	end
+	return cosmeticsOf(data).Owned[category .. "." .. key] == true
+end
+
+-- "Theme.Lunar" -> "Theme", "Lunar"
+local function parseCosmeticId(id: unknown): (string?, string?)
+	if type(id) ~= "string" then
+		return nil, nil
+	end
+	return string.match(id, "^(%w+)%.(%w+)$")
+end
+
+-- Carry-trail cosmetic: particles that stream behind the comet you're carrying
+local function addCarryTrail(comet: BasePart, key: string)
+	local e = Instance.new("ParticleEmitter")
+	e.Name = "CarryTrail"
+	e.LightEmission = 1
+	e.Speed = NumberRange.new(0.5, 1.5)
+	e.SpreadAngle = Vector2.new(25, 25)
+	e.EmissionDirection = Enum.NormalId.Bottom
+	if key == "Sparkles" then
+		e.Color = ColorSequence.new(Color3.new(1, 1, 1))
+		e.Size = NumberSequence.new(0.5, 0)
+		e.Lifetime = NumberRange.new(0.8, 1.4)
+		e.Rate = 40
+	elseif key == "Stardust" then
+		e.Color = ColorSequence.new(Color3.fromRGB(255, 210, 90))
+		e.Size = NumberSequence.new(0.8, 0.1)
+		e.Lifetime = NumberRange.new(2, 3)
+		e.Rate = 70
+		e.Drag = 1
+	else -- Rainbow
+		e.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 60, 60)),
+			ColorSequenceKeypoint.new(0.2, Color3.fromRGB(255, 160, 40)),
+			ColorSequenceKeypoint.new(0.4, Color3.fromRGB(255, 240, 60)),
+			ColorSequenceKeypoint.new(0.6, Color3.fromRGB(80, 230, 100)),
+			ColorSequenceKeypoint.new(0.8, Color3.fromRGB(70, 150, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 90, 255)),
+		})
+		e.Size = NumberSequence.new(0.7, 0)
+		e.Lifetime = NumberRange.new(1.5, 2.2)
+		e.Rate = 80
+	end
+	e.Parent = comet
+end
+
 local function shieldDuration(data): number
 	return Config.FreeShieldDuration + 10 * upLevel(data, "ShieldGen")
 end
@@ -151,6 +218,19 @@ local function refreshAttributes(player: Player)
 		player:SetAttribute("Up_" .. def.Key, upLevel(data, def.Key))
 	end
 	player:SetAttribute("ObsLevel", observatoryLevel(data))
+	-- Cosmetics and settings, for the Customize and Settings menus
+	local cos = cosmeticsOf(data)
+	for _, cat in Config.CosmeticCategories do
+		player:SetAttribute("Cos_" .. cat.Key, equipped(data, cat.Key))
+	end
+	local owned = {}
+	for id in cos.Owned do
+		table.insert(owned, id)
+	end
+	player:SetAttribute("CosOwned", table.concat(owned, ","))
+	data.Settings = data.Settings or {}
+	player:SetAttribute("Set_HighDetail", data.Settings.HighDetail)
+	player:SetAttribute("Set_Sfx", data.Settings.Sfx)
 
 	local leaderstats = player:FindFirstChild("leaderstats")
 	local stardust = leaderstats and leaderstats:FindFirstChild("Stardust")
@@ -294,6 +374,8 @@ end
 local pickUp
 local renderPlot
 local renderUpgradeVisuals
+local applyCosmetics
+local resetCosmetics
 
 -- Recolour a comet in place (used by the Telescope upgrade)
 local function retintComet(comet: Part, rarityName: string)
@@ -453,6 +535,13 @@ local function attachToPlayer(player: Player, comet: Part): boolean
 	comet.Anchored = false
 	comet.Parent = Map.Comets
 
+	-- Carry-trail cosmetic
+	local trailProfile = PlayerData.Get(player)
+	local trailKey = trailProfile and equipped(trailProfile.Data, "Trail") or "None"
+	if trailKey ~= "None" and not comet:FindFirstChild("CarryTrail") then
+		addCarryTrail(comet, trailKey)
+	end
+
 	carrying[player] = comet
 	applySpeed(player)
 	refreshAttributes(player)
@@ -493,6 +582,10 @@ local function dropComet(player: Player)
 	local weld = comet:FindFirstChild("CarryWeld")
 	if weld then
 		weld:Destroy()
+	end
+	local carryTrail = comet:FindFirstChild("CarryTrail")
+	if carryTrail then
+		carryTrail:Destroy()
 	end
 	comet:SetAttribute("Carrier", nil)
 
@@ -696,9 +789,11 @@ function renderPlot(player: Player)
 	end
 
 	renderUpgradeVisuals(player)
+	applyCosmetics(player)
 end
 
 local function clearPlot(plot)
+	resetCosmetics(plot)
 	plot.Visuals:ClearAllChildren()
 	if plot.UpgradeVisuals then
 		plot.UpgradeVisuals:ClearAllChildren()
@@ -839,6 +934,187 @@ function renderUpgradeVisuals(player: Player)
 	end
 end
 
+-------------------------------------------------------------------------------
+-- Customization: themes, domes, trims, pads, portal and sign colour on the base
+-------------------------------------------------------------------------------
+
+local DEFAULT_DOME_COLOR = Color3.fromRGB(235, 235, 245)
+local DEFAULT_PAD_COLOR = Color3.fromRGB(230, 230, 240)
+local TRIM_PARTS = { Trim = true, FenceRail = true, GateArch = true, DomeBand = true }
+
+local function portalFx(deposit: BasePart, kind: string?)
+	local old = deposit:FindFirstChild("PortalFx")
+	if old then
+		old:Destroy()
+	end
+	if not kind then
+		return
+	end
+	local e = Instance.new("ParticleEmitter")
+	e.Name = "PortalFx"
+	e.LightEmission = 1
+	e.EmissionDirection = Enum.NormalId.Right -- the cylinder's +X face points up
+	if kind == "Vortex" then
+		e.Color = ColorSequence.new(Color3.fromRGB(170, 90, 255), Color3.fromRGB(90, 200, 255))
+		e.Size = NumberSequence.new(0.6, 0)
+		e.Lifetime = NumberRange.new(1, 1.6)
+		e.Rate = 40
+		e.Speed = NumberRange.new(2, 4)
+		e.RotSpeed = NumberRange.new(180, 360)
+		e.SpreadAngle = Vector2.new(10, 10)
+	elseif kind == "Starburst" then
+		e.Color = ColorSequence.new(Color3.fromRGB(255, 220, 120))
+		e.Size = NumberSequence.new(0.5, 0)
+		e.Lifetime = NumberRange.new(0.6, 1.2)
+		e.Rate = 60
+		e.Speed = NumberRange.new(6, 10)
+		e.SpreadAngle = Vector2.new(60, 60)
+	else -- Galaxy
+		e.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 80, 200)),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(120, 90, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(80, 220, 255)),
+		})
+		e.Size = NumberSequence.new(0.7, 0)
+		e.Lifetime = NumberRange.new(1.5, 2.5)
+		e.Rate = 50
+		e.Speed = NumberRange.new(1, 3)
+		e.SpreadAngle = Vector2.new(30, 30)
+	end
+	e.Parent = deposit
+end
+
+-- Put a plot back to its default look (used when a player leaves and before re-applying)
+function resetCosmetics(plot)
+	local m = plot.Model
+	local floor = m:FindFirstChild("Floor") :: BasePart?
+	if floor then
+		floor.Color = plot.Color
+		floor.Material = Enum.Material.SmoothPlastic
+	end
+	local wall = m:FindFirstChild("Wall") :: BasePart?
+	if wall then
+		wall.Color = plot.Color:Lerp(Color3.new(0, 0, 0), 0.4)
+		wall.Material = Enum.Material.Brick
+	end
+	for _, p in m:GetChildren() do
+		if p:IsA("BasePart") and TRIM_PARTS[p.Name] then
+			p.Color = plot.Color
+		end
+	end
+	local dome = m:FindFirstChild("Dome") :: BasePart?
+	if dome then
+		dome.Color = DEFAULT_DOME_COLOR
+		dome.Material = Enum.Material.Metal
+		dome.Transparency = 0
+	end
+	for _, pad in plot.Pads do
+		pad.Color = DEFAULT_PAD_COLOR
+		pad.Material = Enum.Material.Metal
+	end
+	plot.Deposit.Color = Color3.fromRGB(120, 255, 255)
+	portalFx(plot.Deposit, nil)
+	plot.Sign.TextColor3 = Color3.new(1, 1, 1)
+	local extra = m:FindFirstChild("CosmeticVisuals")
+	if extra then
+		extra:ClearAllChildren()
+	end
+end
+
+-- override: { [category] = key } to preview items without owning them
+function applyCosmetics(player: Player, override: { [string]: string }?)
+	local plot = playerPlot[player]
+	local profile = PlayerData.Get(player)
+	if not plot or not profile then
+		return
+	end
+	local data = profile.Data
+	local function pick(category: string)
+		local key = override and override[category] or equipped(data, category)
+		return Config.GetCosmetic(category, key)
+	end
+
+	resetCosmetics(plot)
+	local m = plot.Model
+	local extra = m:FindFirstChild("CosmeticVisuals")
+	if not extra then
+		extra = Instance.new("Folder")
+		extra.Name = "CosmeticVisuals"
+		extra.Parent = m
+	end
+
+	local theme = pick("Theme")
+	local floor = m:FindFirstChild("Floor") :: BasePart?
+	if theme and theme.Floor and floor then
+		floor.Color = theme.Floor[1]
+		floor.Material = theme.Floor[2]
+	end
+	local wall = m:FindFirstChild("Wall") :: BasePart?
+	if theme and theme.Wall and wall then
+		wall.Color = theme.Wall[1]
+		wall.Material = theme.Wall[2]
+	end
+
+	-- Trim colour: a bought trim wins, then the theme's trim, then the plot colour
+	local trimItem = pick("Trim")
+	local trimColor = (trimItem and trimItem.Color) or (theme and theme.Trim) or plot.Color
+	for _, p in m:GetChildren() do
+		if p:IsA("BasePart") and TRIM_PARTS[p.Name] then
+			p.Color = trimColor
+		end
+	end
+
+	local domeItem = pick("Dome")
+	local dome = m:FindFirstChild("Dome") :: BasePart?
+	if domeItem and dome then
+		if domeItem.Color then
+			dome.Color = domeItem.Color
+		end
+		if domeItem.Material then
+			dome.Material = domeItem.Material
+		end
+		dome.Transparency = domeItem.Transparency or 0
+		if domeItem.Ring then
+			local ring = Instance.new("Part")
+			ring.Name = "DomeRing"
+			ring.Shape = Enum.PartType.Cylinder
+			ring.Size = Vector3.new(0.4, 20, 20)
+			ring.CFrame = dome.CFrame * CFrame.Angles(0, 0, math.rad(75)) -- an almost-flat ring, tilted like a planet's
+			ring.Color = trimColor
+			ring.Material = Enum.Material.Neon
+			ring.Transparency = 0.25
+			ring.Anchored = true
+			ring.CanCollide = false
+			ring.CanQuery = false
+			ring.CanTouch = false
+			ring.CastShadow = false
+			ring.Parent = extra
+		end
+	end
+
+	local padItem = pick("Pad")
+	if padItem and padItem.Material then
+		for i, pad in plot.Pads do
+			pad.Color = padItem.Color
+			pad.Material = padItem.Material
+			if i <= data.Pads and padItem.Transparency then
+				pad.Transparency = padItem.Transparency
+			end
+		end
+	end
+
+	local portal = pick("Portal")
+	if portal and portal.Color then
+		plot.Deposit.Color = portal.Color
+		portalFx(plot.Deposit, portal.Fx)
+	end
+
+	local sign = pick("Sign")
+	if sign and sign.Color then
+		plot.Sign.TextColor3 = sign.Color
+	end
+end
+
 -- Alarm Turret: warn owners when someone walks onto their base (once per intruder per 15 s)
 local lastIntruderWarn = {} -- ["ownerId:intruderId"] = os.clock()
 local function checkIntruders(owner: Player, profile)
@@ -918,7 +1194,7 @@ local function onBonk(player: Player)
 	end
 end
 
-local function makeBonker(): Tool
+local function makeBonker(skin: string?): Tool
 	local tool = Instance.new("Tool")
 	tool.Name = "Bonker"
 	tool.CanBeDropped = false
@@ -942,6 +1218,31 @@ local function makeBonker(): Tool
 	head.Material = Enum.Material.SmoothPlastic
 	head.CanCollide = false
 	head.Massless = true
+
+	-- Bonker skins (cosmetic only, same reach and power)
+	if skin == "StarWand" then
+		handle.Size = Vector3.new(0.5, 4, 0.5)
+		handle.Color = Color3.fromRGB(150, 110, 255)
+		handle.Material = Enum.Material.Neon
+		head.Size = Vector3.new(2.2, 2.2, 2.2)
+		head.Color = Color3.fromRGB(255, 220, 90)
+		head.Material = Enum.Material.Neon
+		local sparkles = Instance.new("Sparkles")
+		sparkles.SparkleColor = Color3.fromRGB(255, 230, 140)
+		sparkles.Parent = head
+	elseif skin == "Hammer" then
+		handle.Color = Color3.fromRGB(120, 80, 50)
+		handle.Material = Enum.Material.Wood
+		head.Shape = Enum.PartType.Block
+		head.Size = Vector3.new(3, 1.6, 1.6)
+		head.Color = Color3.fromRGB(150, 150, 165)
+		head.Material = Enum.Material.Metal
+	elseif skin == "Chicken" then
+		handle.Color = Color3.fromRGB(255, 220, 80)
+		head.Size = Vector3.new(2.4, 1.8, 1.8)
+		head.Color = Color3.fromRGB(255, 230, 90)
+	end
+
 	head.CFrame = handle.CFrame * CFrame.new(0, 2.2, 0)
 	head.Parent = tool
 	local weld = Instance.new("WeldConstraint")
@@ -949,7 +1250,82 @@ local function makeBonker(): Tool
 	weld.Part1 = head
 	weld.Parent = head
 
+	if skin == "Chicken" then
+		local beak = Instance.new("Part")
+		beak.Name = "Beak"
+		beak.Size = Vector3.new(0.5, 0.4, 0.8)
+		beak.Color = Color3.fromRGB(255, 140, 40)
+		beak.CanCollide = false
+		beak.Massless = true
+		beak.CFrame = head.CFrame * CFrame.new(0, 0.2, -1.1)
+		beak.Parent = tool
+		local beakWeld = Instance.new("WeldConstraint")
+		beakWeld.Part0 = head
+		beakWeld.Part1 = beak
+		beakWeld.Parent = beak
+	end
+
 	return tool
+end
+
+-- Give (or replace) the player's Bonker using their equipped skin
+local function giveBonker(player: Player)
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if not backpack then
+		return
+	end
+	local wasEquipped = false
+	for _, holder in { backpack, player.Character } do
+		if holder then
+			local old = holder:FindFirstChild("Bonker")
+			if old then
+				wasEquipped = wasEquipped or holder == player.Character
+				old:Destroy()
+			end
+		end
+	end
+	local profile = PlayerData.Get(player)
+	local skin = profile and equipped(profile.Data, "Bonker") or "Classic"
+	local bonker = makeBonker(skin)
+	bonker.Activated:Connect(function()
+		onBonk(player)
+	end)
+	bonker.Parent = backpack
+	if wasEquipped and player.Character then
+		local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid:EquipTool(bonker)
+		end
+	end
+end
+
+local function equipCosmetic(player: Player, data, category: string, key: string)
+	cosmeticsOf(data).Equipped[category] = key
+	if category == "Bonker" then
+		giveBonker(player)
+	elseif category ~= "Trail" then
+		applyCosmetics(player)
+	end
+	local item = Config.GetCosmetic(category, key)
+	Notify:FireClient(player, ("Equipped %s!"):format(item and item.Name or key), "Good")
+end
+
+-- Show an item on your base for 10 seconds without buying it
+local previewTokens = {}
+local function previewCosmetic(player: Player, category: string, key: string)
+	if category == "Trail" or category == "Bonker" then
+		Notify:FireClient(player, "Trails and Bonkers can't be previewed yet. Check the description!")
+		return
+	end
+	local token = (previewTokens[player] or 0) + 1
+	previewTokens[player] = token
+	applyCosmetics(player, { [category] = key })
+	Notify:FireClient(player, "Previewing on your observatory for 10 seconds...")
+	task.delay(10, function()
+		if previewTokens[player] == token and player.Parent then
+			applyCosmetics(player)
+		end
+	end)
 end
 
 -------------------------------------------------------------------------------
@@ -960,6 +1336,11 @@ local productKeyById = {}
 for key, product in Config.Products do
 	if product.Id ~= 0 then
 		productKeyById[product.Id] = key
+	end
+end
+for key, product in Config.PremiumProducts do
+	if product.Id ~= 0 then
+		productKeyById[product.Id] = "Premium:" .. key
 	end
 end
 
@@ -1008,6 +1389,12 @@ local function grantProduct(player: Player, key: string)
 		Notify:FireClient(player, ("+%s Stardust!"):format(Config.FormatNumber(amount)), "Good")
 	elseif key == "LuckyShower" then
 		startShower(player.DisplayName)
+	elseif string.sub(key, 1, 8) == "Premium:" then
+		local premium = Config.PremiumProducts[string.sub(key, 9)]
+		local category, itemKey = parseCosmeticId(premium and premium.Item)
+		assert(category and itemKey, "bad premium item " .. key)
+		cosmeticsOf(data).Owned[premium.Item] = true
+		equipCosmetic(player, data, category, itemKey)
 	else
 		error("unknown product " .. key)
 	end
@@ -1061,7 +1448,7 @@ local function tryBuy(player: Player, cost: number): boolean
 	return true
 end
 
-Request.OnServerEvent:Connect(function(player: Player, action: unknown, arg: unknown)
+Request.OnServerEvent:Connect(function(player: Player, action: unknown, arg: unknown, arg2: unknown)
 	local profile = PlayerData.Get(player)
 	if not profile or type(action) ~= "string" then
 		return
@@ -1122,6 +1509,29 @@ Request.OnServerEvent:Connect(function(player: Player, action: unknown, arg: unk
 				Notify:FireClient(player, ("%s upgraded to level %d!"):format(def.Name, level + 1), "Good")
 			end
 		end
+	elseif action == "BuyCosmetic" or action == "EquipCosmetic" or action == "PreviewCosmetic" then
+		local category, key = parseCosmeticId(arg)
+		local item = category and key and Config.GetCosmetic(category, key)
+		if item and category and key then
+			if action == "PreviewCosmetic" then
+				previewCosmetic(player, category, key)
+			elseif owns(data, category, key) then
+				equipCosmetic(player, data, category, key)
+			elseif action == "EquipCosmetic" then
+				Notify:FireClient(player, "You don't own that yet.")
+			elseif item.Premium then
+				Notify:FireClient(player, "That one is a Robux item.")
+			elseif tryBuy(player, item.Price or 0) then
+				cosmeticsOf(data).Owned[category .. "." .. key] = true
+				Fx:FireClient(player, "Purchase")
+				equipCosmetic(player, data, category, key)
+			end
+		end
+	elseif action == "SetSetting" then
+		if (arg == "HighDetail" or arg == "Sfx") and type(arg2) == "boolean" then
+			data.Settings = data.Settings or {}
+			data.Settings[arg] = arg2
+		end
 	elseif action == "TutorialDone" then
 		data.TutorialDone = true
 	end
@@ -1159,12 +1569,8 @@ local function onCharacterAdded(player: Player, character: Model)
 		end)
 	end
 
-	local backpack = player:WaitForChild("Backpack")
-	local bonker = makeBonker()
-	bonker.Activated:Connect(function()
-		onBonk(player)
-	end)
-	bonker.Parent = backpack
+	player:WaitForChild("Backpack")
+	giveBonker(player)
 
 	humanoid.Died:Connect(function()
 		dropComet(player)

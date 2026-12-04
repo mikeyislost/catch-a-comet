@@ -32,6 +32,8 @@ local function defaultData()
 		Pads = Config.StartPads,
 		Comets = {},            -- list of rarity names, one per filled pad
 		Upgrades = {},          -- [upgradeKey] = level (see Config.Upgrades)
+		Cosmetics = { Owned = {}, Equipped = {} }, -- Owned["Category.Key"] = true, Equipped[Category] = Key
+		Settings = {},          -- client settings saved for the player (HighDetail, Sfx)
 		Discovered = {},        -- [rarityName] = true
 		LastOnline = 0,
 		PendingOffline = 0,
