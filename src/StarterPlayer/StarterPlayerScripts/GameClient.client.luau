@@ -973,6 +973,34 @@ Fx.OnClientEvent:Connect(function(kind: string, position: Vector3?, color: Color
 		task.delay(Config.LandingWarning + 1.6, function()
 			beamPart:Destroy()
 		end)
+	elseif kind == "Build" and position then
+		-- Tycoon build-in: a sparkle burst where the new machinery appears
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if root and (root.Position - position).Magnitude < 90 then
+			play("Purchase")
+		end
+		local holder = Instance.new("Part")
+		holder.Anchored = true
+		holder.CanCollide = false
+		holder.CanQuery = false
+		holder.CanTouch = false
+		holder.Transparency = 1
+		holder.Size = Vector3.new(1, 1, 1)
+		holder.Position = position
+		holder.Parent = Workspace
+		local burst = Instance.new("ParticleEmitter")
+		burst.Color = ColorSequence.new(color or Color3.fromRGB(255, 220, 120), Color3.new(1, 1, 1))
+		burst.LightEmission = 1
+		burst.Size = NumberSequence.new(0.7, 0)
+		burst.Lifetime = NumberRange.new(0.6, 1.2)
+		burst.Speed = NumberRange.new(8, 14)
+		burst.SpreadAngle = Vector2.new(180, 180)
+		burst.Rate = 0
+		burst.Parent = holder
+		burst:Emit(40)
+		task.delay(2, function()
+			holder:Destroy()
+		end)
 	end
 end)
 

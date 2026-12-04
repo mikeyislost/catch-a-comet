@@ -376,6 +376,7 @@ local renderPlot
 local renderUpgradeVisuals
 local applyCosmetics
 local resetCosmetics
+local refreshBaseExtras -- tycoon buy buttons + Comet Index wall (defined further down)
 
 -- Recolour a comet in place (used by the Telescope upgrade)
 local function retintComet(comet: Part, rarityName: string)
@@ -790,10 +791,12 @@ function renderPlot(player: Player)
 
 	renderUpgradeVisuals(player)
 	applyCosmetics(player)
+	refreshBaseExtras(player)
 end
 
 local function clearPlot(plot)
 	resetCosmetics(plot)
+	refreshBaseExtras(nil, plot)
 	plot.Visuals:ClearAllChildren()
 	if plot.UpgradeVisuals then
 		plot.UpgradeVisuals:ClearAllChildren()
@@ -835,7 +838,18 @@ end
 
 local UPRIGHT = CFrame.Angles(0, 0, math.rad(90)) -- turns a cylinder's X axis upright
 
-function renderUpgradeVisuals(player: Player)
+-- Which upgrade-visual parts "build in" (scale up from nothing) when that upgrade is bought
+local BUILD_PREFIXES = {
+	Telescope = { "TelescopeLens" },
+	Refinery = { "Refinery" },
+	Vault = { "Vault" },
+	ShieldGen = { "Shield" },
+	Alarm = { "Turret", "AlarmLight" },
+	Tractor = { "Dish" },
+	Uplink = { "Satellite", "SolarPanel", "SatLight" },
+}
+
+function renderUpgradeVisuals(player: Player, animateKey: string?)
 	local plot = playerPlot[player]
 	local profile = PlayerData.Get(player)
 	if not plot or not profile or not plot.UpgradeVisuals then
@@ -931,6 +945,28 @@ function renderUpgradeVisuals(player: Player)
 		vpart(folder, { Name = "Satellite", Size = Vector3.new(1.6, 1.6, 2.4), CFrame = satCf, Color = metal, Material = Enum.Material.Metal })
 		vpart(folder, { Name = "SolarPanel", Size = Vector3.new(6, 0.15, 1.8), CFrame = satCf, Color = Color3.fromRGB(50, 90, 200), Material = Enum.Material.Glass })
 		vpart(folder, { Name = "SatLight", Shape = Enum.PartType.Ball, Size = Vector3.new(0.6, 0.6, 0.6), CFrame = satCf * CFrame.new(0, 1, 0), Color = accent, Material = Enum.Material.Neon })
+	end
+
+	-- Build-in effect for the upgrade that was just bought
+	local prefixes = animateKey and BUILD_PREFIXES[animateKey]
+	if prefixes then
+		local burstAt: Vector3? = nil
+		for _, p in folder:GetChildren() do
+			if p:IsA("BasePart") then
+				for _, pre in prefixes do
+					if string.sub(p.Name, 1, #pre) == pre then
+						local target = p.Size
+						p.Size = target * 0.05
+						TweenService:Create(p, TweenInfo.new(0.6, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = target }):Play()
+						burstAt = burstAt or p.Position
+						break
+					end
+				end
+			end
+		end
+		if burstAt then
+			Fx:FireAllClients("Build", burstAt, accent)
+		end
 	end
 end
 
@@ -1456,7 +1492,7 @@ local function tryBuy(player: Player, cost: number): boolean
 	return true
 end
 
-Request.OnServerEvent:Connect(function(player: Player, action: unknown, arg: unknown, arg2: unknown)
+local function handleRequest(player: Player, action: unknown, arg: unknown, arg2: unknown)
 	local profile = PlayerData.Get(player)
 	if not profile or type(action) ~= "string" then
 		return
@@ -1489,6 +1525,10 @@ Request.OnServerEvent:Connect(function(player: Player, action: unknown, arg: unk
 		elseif tryBuy(player, Config.PadCost(data.Pads)) then
 			data.Pads += 1
 			renderPlot(player)
+			local newPad = playerPlot[player] and playerPlot[player].Pads[data.Pads]
+			if newPad then
+				Fx:FireAllClients("Build", newPad.Position, Color3.fromRGB(120, 255, 255))
+			end
 			Fx:FireClient(player, "Upgrade")
 			Notify:FireClient(player, "New comet pad unlocked!", "Good")
 		end
@@ -1511,7 +1551,7 @@ Request.OnServerEvent:Connect(function(player: Player, action: unknown, arg: unk
 				Notify:FireClient(player, def.Name .. " is maxed out!")
 			elseif tryBuy(player, Config.UpgradeCost(def, level)) then
 				data.Upgrades[def.Key] = level + 1
-				renderUpgradeVisuals(player)
+				renderUpgradeVisuals(player, def.Key)
 				applySpeed(player)
 				Fx:FireClient(player, "Upgrade")
 				Notify:FireClient(player, ("%s upgraded to level %d!"):format(def.Name, level + 1), "Good")
@@ -1545,7 +1585,224 @@ Request.OnServerEvent:Connect(function(player: Player, action: unknown, arg: unk
 	end
 
 	refreshAttributes(player)
-end)
+end
+Request.OnServerEvent:Connect(handleRequest)
+
+-------------------------------------------------------------------------------
+-- Tycoon base: step-on buy buttons with an unlock chain, and a Comet Index wall
+-------------------------------------------------------------------------------
+
+-- Each button: what it buys, where it sits in the plot (local x, z), and when it appears
+local BUTTONS = {
+	{ Key = "Pads", Name = "Comet Pad", X = 22, Z = -18 },
+	{ Key = "Speed", Name = "Speed", X = 28, Z = -18 },
+	{ Key = "Refinery", X = 22, Z = -10 },
+	{ Key = "Telescope", X = 28, Z = -10 },
+	{ Key = "Vault", X = 22, Z = -2, Unlock = function(d) return upLevel(d, "Refinery") >= 1 end },
+	{ Key = "Uplink", X = 28, Z = -2, Unlock = function(d) return upLevel(d, "Telescope") >= 1 end },
+	{ Key = "Tractor", X = 22, Z = 6, Unlock = function(d) return d.Pads >= 5 end },
+	{ Key = "ShieldGen", X = 28, Z = 6, Unlock = function(d) return observatoryLevel(d) >= 3 end },
+	{ Key = "Alarm", X = 22, Z = 14, Unlock = function(d) return upLevel(d, "ShieldGen") >= 1 end },
+}
+
+-- Returns current level, max level and next cost for a button
+local function buttonState(data, def): (number, number, number?)
+	if def.Key == "Pads" then
+		return data.Pads, Config.MaxPads, data.Pads < Config.MaxPads and Config.PadCost(data.Pads) or nil
+	elseif def.Key == "Speed" then
+		return data.SpeedLevel, Config.MaxSpeedLevel, data.SpeedLevel < Config.MaxSpeedLevel and Config.SpeedCost(data.SpeedLevel) or nil
+	end
+	local up = Config.GetUpgrade(def.Key)
+	local lv = upLevel(data, def.Key)
+	return lv, up.Max, lv < up.Max and Config.UpgradeCost(up, lv) or nil
+end
+
+local buttonDebounce = {}
+local plotExtras = {} -- [plotIndex] = { Buttons = { [key] = { Part, Label } }, Orbs = { [rarity] = { Part, Label } }, Title }
+
+local function buildPlotExtras(plot)
+	local o: CFrame = plot.Origin
+	local folder = Instance.new("Folder")
+	folder.Name = "BaseExtras"
+	folder.Parent = plot.Model
+	local extras = { Buttons = {}, Orbs = {} }
+
+	for _, def in BUTTONS do
+		local pad = Instance.new("Part")
+		pad.Name = "BuyButton_" .. def.Key
+		pad.Size = Vector3.new(4.5, 0.5, 4.5)
+		pad.CFrame = o * CFrame.new(def.X, 1.25, def.Z)
+		pad.Anchored = true
+		pad.CanQuery = false
+		pad.Material = Enum.Material.Neon
+		pad.Color = Color3.fromRGB(110, 110, 120)
+		pad.TopSurface = Enum.SurfaceType.Smooth
+		pad.Parent = folder
+
+		local gui = Instance.new("BillboardGui")
+		gui.Size = UDim2.fromOffset(150, 52)
+		gui.StudsOffset = Vector3.new(0, 3.2, 0)
+		gui.MaxDistance = 45
+		gui.Parent = pad
+		local text = Instance.new("TextLabel")
+		text.Size = UDim2.fromScale(1, 1)
+		text.BackgroundTransparency = 1
+		text.TextScaled = true
+		text.Font = Enum.Font.GothamBlack
+		text.TextColor3 = Color3.new(1, 1, 1)
+		text.TextStrokeTransparency = 0.2
+		text.Parent = gui
+
+		pad.Touched:Connect(function(hit)
+			local who = Players:GetPlayerFromCharacter(hit.Parent)
+			if not who or plotOwners[plot.Index] ~= who or pad.Transparency >= 1 then
+				return -- visitors can look, but only the owner can buy
+			end
+			local t = os.clock()
+			if (buttonDebounce[who] or 0) > t then
+				return
+			end
+			buttonDebounce[who] = t + 0.8
+			if def.Key == "Pads" then
+				handleRequest(who, "BuyPad")
+			elseif def.Key == "Speed" then
+				handleRequest(who, "BuySpeed")
+			else
+				handleRequest(who, "BuyUpgrade", def.Key)
+			end
+			if refreshBaseExtras then
+				refreshBaseExtras(who)
+			end
+		end)
+		extras.Buttons[def.Key] = { Part = pad, Label = text, Gui = gui }
+	end
+
+	-- Comet Index wall above the back wall: one orb per rarity, dark until discovered
+	local board = Instance.new("Part")
+	board.Name = "IndexBoard"
+	board.Size = Vector3.new(38, 8, 1)
+	board.CFrame = o * CFrame.new(-8, 13, 30.5)
+	board.Anchored = true
+	board.CanQuery = false
+	board.Color = Color3.fromRGB(25, 25, 45)
+	board.Material = Enum.Material.SmoothPlastic
+	board.Parent = folder
+	local titleGui = Instance.new("BillboardGui")
+	titleGui.Size = UDim2.fromOffset(260, 40)
+	titleGui.StudsOffset = Vector3.new(0, 5.5, 0)
+	titleGui.MaxDistance = 90
+	titleGui.Parent = board
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.fromScale(1, 1)
+	title.BackgroundTransparency = 1
+	title.TextScaled = true
+	title.Font = Enum.Font.GothamBlack
+	title.TextColor3 = Color3.fromRGB(255, 200, 60)
+	title.TextStrokeTransparency = 0.2
+	title.Text = "COMET INDEX"
+	title.Parent = titleGui
+	extras.Title = title
+
+	local total = 0
+	for _, r in Config.Rarities do
+		total += r.Weight
+	end
+	for i, r in Config.Rarities do
+		local orb = Instance.new("Part")
+		orb.Name = "IndexOrb_" .. r.Name
+		orb.Shape = Enum.PartType.Ball
+		orb.Size = Vector3.new(3.6, 3.6, 3.6)
+		orb.CFrame = o * CFrame.new(-23 + (i - 1) * 6, 13, 29.4)
+		orb.Anchored = true
+		orb.CanCollide = false
+		orb.Color = Color3.fromRGB(15, 15, 25)
+		orb.Parent = folder
+		local g = Instance.new("BillboardGui")
+		g.Size = UDim2.fromOffset(90, 30)
+		g.StudsOffset = Vector3.new(0, -3, 0)
+		g.MaxDistance = 50
+		g.Parent = orb
+		local l = Instance.new("TextLabel")
+		l.Size = UDim2.fromScale(1, 1)
+		l.BackgroundTransparency = 1
+		l.TextScaled = true
+		l.Font = Enum.Font.GothamBold
+		l.TextColor3 = Color3.new(1, 1, 1)
+		l.TextStrokeTransparency = 0.3
+		l.Text = "???"
+		l.Parent = g
+		-- Click an orb to read about that comet (works for visitors too)
+		local click = Instance.new("ClickDetector")
+		click.MaxActivationDistance = 40
+		click.Parent = orb
+		click.MouseClick:Connect(function(who)
+			local owner = plotOwners[plot.Index]
+			local ownerProfile = owner and PlayerData.Get(owner)
+			local found = ownerProfile and ownerProfile.Data.Discovered[r.Name]
+			if found then
+				Notify:FireClient(who, ("%s comet: %.1f%% drop chance, +%s Stardust/s"):format(r.Name, r.Weight / total * 100, Config.FormatNumber(r.Rate)))
+			else
+				Notify:FireClient(who, "??? Not discovered yet. Keep catching comets!")
+			end
+		end)
+		extras.Orbs[r.Name] = { Part = orb, Label = l }
+	end
+
+	plotExtras[plot.Index] = extras
+end
+
+for _, plot in Map.Plots do
+	buildPlotExtras(plot)
+end
+
+-- Update buttons and the Index wall for a player's base (or blank an empty plot)
+function refreshBaseExtras(player: Player?, emptyPlot)
+	local plot = emptyPlot or (player and playerPlot[player])
+	local extras = plot and plotExtras[plot.Index]
+	if not extras then
+		return
+	end
+	local profile = player and PlayerData.Get(player)
+	local data = profile and profile.Data
+
+	for _, def in BUTTONS do
+		local b = extras.Buttons[def.Key]
+		local visible = data ~= nil and (def.Unlock == nil or def.Unlock(data))
+		b.Part.Transparency = visible and 0 or 1
+		b.Part.CanCollide = visible
+		b.Part.CanTouch = visible
+		b.Gui.Enabled = visible
+		if visible and data then
+			local lv, max, cost = buttonState(data, def)
+			local name = def.Name or Config.GetUpgrade(def.Key).Name
+			if not cost then
+				b.Part.Color = Color3.fromRGB(255, 200, 60)
+				b.Label.Text = ("%s\nMAX"):format(name)
+			else
+				b.Part.Color = data.Stardust >= cost and Color3.fromRGB(70, 220, 110) or Color3.fromRGB(110, 110, 120)
+				b.Label.Text = ("%s  Lv %d/%d\n%s"):format(name, lv, max, Config.FormatNumber(cost))
+			end
+		end
+	end
+
+	local found = 0
+	for _, r in Config.Rarities do
+		local orb = extras.Orbs[r.Name]
+		local discovered = data ~= nil and data.Discovered[r.Name] == true
+		if discovered then
+			found += 1
+		end
+		orb.Part.Color = discovered and r.Color or Color3.fromRGB(15, 15, 25)
+		orb.Part.Material = discovered and Enum.Material.Neon or Enum.Material.SmoothPlastic
+		orb.Label.Text = discovered and r.Name or "???"
+		orb.Label.TextColor3 = discovered and r.Color or Color3.fromRGB(150, 150, 170)
+	end
+	if data then
+		extras.Title.Text = ("COMET INDEX  %d/%d  (%d%%)"):format(found, #Config.Rarities, math.floor(found / #Config.Rarities * 100))
+	else
+		extras.Title.Text = "COMET INDEX"
+	end
+end
 
 -------------------------------------------------------------------------------
 -- Players
@@ -1713,6 +1970,7 @@ task.spawn(function()
 					Config.FormatNumber(incomeRate(profile.Data))
 				)
 				checkIntruders(player, profile)
+				refreshBaseExtras(player)
 			end
 		end
 	end
