@@ -1312,6 +1312,7 @@ end
 
 -- Show an item on your base for 10 seconds without buying it
 local previewTokens = {}
+local previewOverrides = {} -- [Player] = { [category] = key } while previews are showing
 local function previewCosmetic(player: Player, category: string, key: string)
 	if category == "Trail" or category == "Bonker" then
 		Notify:FireClient(player, "Trails and Bonkers can't be previewed yet. Check the description!")
@@ -1319,11 +1320,18 @@ local function previewCosmetic(player: Player, category: string, key: string)
 	end
 	local token = (previewTokens[player] or 0) + 1
 	previewTokens[player] = token
-	applyCosmetics(player, { [category] = key })
+	-- Previews stack, so you can try a theme and a dome together
+	local overrides = previewOverrides[player] or {}
+	overrides[category] = key
+	previewOverrides[player] = overrides
+	applyCosmetics(player, overrides)
 	Notify:FireClient(player, "Previewing on your observatory for 10 seconds...")
 	task.delay(10, function()
-		if previewTokens[player] == token and player.Parent then
-			applyCosmetics(player)
+		if previewTokens[player] == token then
+			previewOverrides[player] = nil
+			if player.Parent then
+				applyCosmetics(player)
+			end
 		end
 	end)
 end

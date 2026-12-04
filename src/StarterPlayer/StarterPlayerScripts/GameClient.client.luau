@@ -20,6 +20,10 @@ local Request = Remotes:WaitForChild("Request") :: RemoteEvent
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
+-- Player settings (Settings menu); real values are applied once the saved ones load
+local sfxEnabled = true
+local highDetailOn = true
+
 local function serverNow(): number
 	return Workspace:GetServerTimeNow()
 end
@@ -57,6 +61,9 @@ local sounds = {
 }
 
 local function play(name: string)
+	if not sfxEnabled then
+		return
+	end
 	local s = sounds[name]
 	if s then
 		SoundService:PlayLocalSound(s)
@@ -516,7 +523,7 @@ end
 local bar = Instance.new("Frame")
 bar.BackgroundTransparency = 1
 bar.AnchorPoint = Vector2.new(0.5, 1)
-bar.Size = UDim2.fromOffset(470, 64)
+bar.Size = UDim2.fromOffset(760, 64)
 bar.Position = UDim2.new(0.5, 0, 1, -80) -- sits above the Roblox tool hotbar (Bonker slot)
 bar.Parent = screen
 
@@ -567,6 +574,264 @@ upgradesButton.MouseButton1Click:Connect(function()
 end)
 shopButton.MouseButton1Click:Connect(openShop)
 
+-------------------------------------------------------------------------------
+-- Customize menu: a tab per category, each item with Try / Buy / Equip
+-------------------------------------------------------------------------------
+
+local customizeWindow, customizeBody = makeWindow("Customize", 520)
+
+local tabRow = Instance.new("ScrollingFrame")
+tabRow.Size = UDim2.new(1, 0, 0, 44)
+tabRow.BackgroundTransparency = 1
+tabRow.ScrollBarThickness = 4
+tabRow.ScrollingDirection = Enum.ScrollingDirection.X
+tabRow.AutomaticCanvasSize = Enum.AutomaticSize.X
+tabRow.CanvasSize = UDim2.new()
+tabRow.Parent = customizeBody
+local tabLayout = Instance.new("UIListLayout")
+tabLayout.FillDirection = Enum.FillDirection.Horizontal
+tabLayout.Padding = UDim.new(0, 6)
+tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+tabLayout.Parent = tabRow
+
+local itemList = Instance.new("ScrollingFrame")
+itemList.Position = UDim2.fromOffset(0, 50)
+itemList.Size = UDim2.new(1, 0, 1, -50)
+itemList.BackgroundTransparency = 1
+itemList.ScrollBarThickness = 6
+itemList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+itemList.CanvasSize = UDim2.new()
+itemList.Parent = customizeBody
+local itemLayout = Instance.new("UIListLayout")
+itemLayout.Padding = UDim.new(0, 6)
+itemLayout.SortOrder = Enum.SortOrder.LayoutOrder
+itemLayout.Parent = itemList
+
+local currentCategory = Config.CosmeticCategories[1].Key
+local itemCards = {} -- { Item = item, Action = TextButton }
+local tabButtons = {}
+
+local function ownsCosmetic(category: string, key: string): boolean
+	if key == Config.DefaultCosmetic(category) then
+		return true
+	end
+	local owned = player:GetAttribute("CosOwned") or ""
+	return string.find("," .. owned .. ",", "," .. category .. "." .. key .. ",", 1, true) ~= nil
+end
+
+local function refreshCustomize()
+	local money = stardust()
+	for _, card in itemCards do
+		local item = card.Item
+		local action = card.Action
+		if player:GetAttribute("Cos_" .. currentCategory) == item.Key then
+			action.Text = "EQUIPPED"
+			action.BackgroundColor3 = COLORS.Muted
+		elseif ownsCosmetic(currentCategory, item.Key) then
+			action.Text = "EQUIP"
+			action.BackgroundColor3 = COLORS.Button
+		elseif item.Premium then
+			local prod = Config.PremiumProducts[item.Premium]
+			action.Text = prod and ("R$ " .. prod.Price) or "Premium"
+			action.BackgroundColor3 = COLORS.Robux
+		else
+			local price = item.Price or 0
+			action.Text = Config.FormatNumber(price)
+			action.BackgroundColor3 = money >= price and COLORS.Good or COLORS.Bad
+		end
+	end
+end
+
+local function buildItems()
+	for _, c in itemList:GetChildren() do
+		if c:IsA("Frame") then
+			c:Destroy()
+		end
+	end
+	table.clear(itemCards)
+	local category = currentCategory
+	for i, item in Config.Cosmetics[category] do
+		local card = Instance.new("Frame")
+		card.LayoutOrder = i
+		card.Size = UDim2.new(1, -10, 0, 66)
+		card.BackgroundColor3 = item.Premium and Color3.fromRGB(70, 40, 90) or Color3.fromRGB(40, 40, 70)
+		card.Parent = itemList
+		corner(card)
+
+		local swatchColor = item.Color or (item.Floor and item.Floor[1])
+		if swatchColor then
+			local swatch = Instance.new("Frame")
+			swatch.Size = UDim2.fromOffset(44, 44)
+			swatch.Position = UDim2.fromOffset(10, 11)
+			swatch.BackgroundColor3 = swatchColor
+			swatch.Parent = card
+			corner(swatch, 22)
+			stroke(swatch)
+		end
+
+		local name = label(card, item.Name, UDim2.new(1, -262, 0, 30), UDim2.fromOffset(64, 4), item.Premium and COLORS.Gold or COLORS.Text)
+		name.TextXAlignment = Enum.TextXAlignment.Left
+		local desc = label(card, item.Desc or "", UDim2.new(1, -262, 0, 24), UDim2.fromOffset(64, 36), COLORS.Muted)
+		desc.TextXAlignment = Enum.TextXAlignment.Left
+
+		local id = category .. "." .. item.Key
+		local try = button(card, "Try", UDim2.fromOffset(70, 50), UDim2.new(1, -196, 0, 8), COLORS.Panel)
+		try.MouseButton1Click:Connect(function()
+			Request:FireServer("PreviewCosmetic", id)
+		end)
+		local action = button(card, "", UDim2.fromOffset(110, 50), UDim2.new(1, -118, 0, 8), COLORS.Good)
+		action.MouseButton1Click:Connect(function()
+			if ownsCosmetic(category, item.Key) then
+				Request:FireServer("EquipCosmetic", id)
+			elseif item.Premium then
+				local prod = Config.PremiumProducts[item.Premium]
+				if not prod or prod.Id == 0 then
+					toast(item.Name .. " is a premium item, coming soon!", "Big")
+				else
+					MarketplaceService:PromptProductPurchase(player, prod.Id)
+				end
+			else
+				Request:FireServer("BuyCosmetic", id)
+			end
+		end)
+		table.insert(itemCards, { Item = item, Action = action })
+	end
+	for key, b in tabButtons do
+		b.BackgroundColor3 = key == currentCategory and COLORS.Gold or COLORS.Button
+	end
+	refreshCustomize()
+end
+
+for i, cat in Config.CosmeticCategories do
+	local b = button(tabRow, cat.Name, UDim2.fromOffset(96, 38), UDim2.new(), COLORS.Button)
+	b.LayoutOrder = i
+	b.MouseButton1Click:Connect(function()
+		currentCategory = cat.Key
+		buildItems()
+	end)
+	tabButtons[cat.Key] = b
+end
+
+local function openCustomize()
+	buildItems()
+	showWindow(customizeWindow)
+end
+
+-------------------------------------------------------------------------------
+-- Settings menu: High Detail (off by default on phones) and sound effects
+-------------------------------------------------------------------------------
+
+local UserInputService = game:GetService("UserInputService")
+local settingsWindow, settingsBody = makeWindow("Settings", 260)
+
+local function defaultHighDetail(): boolean
+	-- Touch-only devices (phones, most tablets) start with High Detail off
+	return not (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled)
+end
+
+local detailConn: RBXScriptConnection? = nil
+local function setPartDetail(inst: Instance, on: boolean)
+	if inst:IsA("BasePart") then
+		inst.LocalTransparencyModifier = on and 0 or 1
+	end
+end
+
+local function applyHighDetail(on: boolean)
+	highDetailOn = on
+	for _, e in game:GetService("Lighting"):GetChildren() do
+		if e:IsA("PostEffect") then
+			e.Enabled = on
+		end
+	end
+	local map = Workspace:FindFirstChild("Map")
+	local zones = map and map:FindFirstChild("Zones")
+	if zones then
+		for _, d in zones:GetDescendants() do
+			setPartDetail(d, on)
+		end
+		if detailConn then
+			detailConn:Disconnect()
+		end
+		-- StreamingEnabled: parts stream in later, so apply to them too
+		detailConn = zones.DescendantAdded:Connect(function(d)
+			setPartDetail(d, highDetailOn)
+		end)
+	end
+	local ember = map and map:FindFirstChild("EmberSource")
+	local emitter = ember and ember:FindFirstChildOfClass("ParticleEmitter")
+	if emitter then
+		emitter.Enabled = on
+	end
+	-- Heavy decoration (vetted Toolbox / Blender models) lives in ReplicatedStorage.HighDetailAssets
+	-- and is only copied into the world on this client when High Detail is on
+	local existing = Workspace:FindFirstChild("HighDetailLocal")
+	if existing then
+		existing:Destroy()
+	end
+	local assets = ReplicatedStorage:FindFirstChild("HighDetailAssets")
+	if on and assets then
+		local copy = assets:Clone()
+		copy.Name = "HighDetailLocal"
+		copy.Parent = Workspace
+	end
+end
+
+local function toggleRow(y: number, title: string, desc: string, get: () -> boolean, set: (boolean) -> ()): () -> ()
+	local info = label(settingsBody, title, UDim2.new(1, -140, 0, 30), UDim2.fromOffset(4, y))
+	info.TextXAlignment = Enum.TextXAlignment.Left
+	local sub = label(settingsBody, desc, UDim2.new(1, -140, 0, 22), UDim2.fromOffset(4, y + 32), COLORS.Muted)
+	sub.TextXAlignment = Enum.TextXAlignment.Left
+	local b = button(settingsBody, "", UDim2.fromOffset(120, 50), UDim2.new(1, -124, 0, y + 2), COLORS.Good)
+	local function paint()
+		local v = get()
+		b.Text = v and "ON" or "OFF"
+		b.BackgroundColor3 = v and COLORS.Good or COLORS.Muted
+	end
+	b.MouseButton1Click:Connect(function()
+		set(not get())
+		paint()
+	end)
+	paint()
+	return paint
+end
+
+local paintHighDetail = toggleRow(0, "High Detail", "Extra decoration and effects (off on phones)", function()
+	return highDetailOn
+end, function(v)
+	applyHighDetail(v)
+	Request:FireServer("SetSetting", "HighDetail", v)
+end)
+local paintSfx = toggleRow(76, "Sound Effects", "Pickups, bonks, alarms and clicks", function()
+	return sfxEnabled
+end, function(v)
+	sfxEnabled = v
+	Request:FireServer("SetSetting", "Sfx", v)
+end)
+
+-- Apply the saved settings once the server has loaded them (else the device default)
+task.spawn(function()
+	while (player:GetAttribute("PlotIndex") or 0) == 0 do
+		task.wait(0.5)
+	end
+	local savedDetail = player:GetAttribute("Set_HighDetail")
+	if savedDetail == nil then
+		applyHighDetail(defaultHighDetail())
+	else
+		applyHighDetail(savedDetail == true)
+	end
+	sfxEnabled = player:GetAttribute("Set_Sfx") ~= false
+	paintHighDetail()
+	paintSfx()
+end)
+
+-- Extra HUD buttons on the bottom bar
+local customizeButton = button(bar, "Customize", UDim2.fromOffset(150, 60), UDim2.fromOffset(480, 0), Color3.fromRGB(150, 90, 230))
+customizeButton.MouseButton1Click:Connect(openCustomize)
+local settingsButton = button(bar, "Settings", UDim2.fromOffset(120, 60), UDim2.fromOffset(640, 0), COLORS.Panel)
+settingsButton.MouseButton1Click:Connect(function()
+	showWindow(settingsWindow)
+end)
+
 -- Starport kiosks open the same windows as the HUD buttons
 game:GetService("ProximityPromptService").PromptTriggered:Connect(function(prompt)
 	if prompt.Name == "OpenUpgrades" then
@@ -575,7 +840,7 @@ game:GetService("ProximityPromptService").PromptTriggered:Connect(function(promp
 	elseif prompt.Name == "OpenShop" then
 		openShop()
 	elseif prompt.Name == "OpenCustomize" then
-		toast("Customization is coming soon!", "Big")
+		openCustomize()
 	end
 end)
 
@@ -585,7 +850,7 @@ task.spawn(function()
 	while true do
 		task.wait(math.random(30, 80) / 10)
 		local camera = Workspace.CurrentCamera
-		if camera then
+		if camera and highDetailOn then
 			local base = camera.CFrame.Position
 			local a = math.random() * math.pi * 2
 			local start = base + Vector3.new(math.cos(a) * 400, math.random(220, 320), math.sin(a) * 400)
@@ -772,7 +1037,6 @@ task.spawn(function()
 		gui.Size = UDim2.fromOffset(300, 50)
 		gui.MaxDistance = 400
 		gui.AlwaysOnTop = true
-		text.TextColor3 = COLORS.Gold
 	end
 end)
 
@@ -904,6 +1168,9 @@ task.spawn(function()
 
 		if upgradeWindow.Visible then
 			refreshUpgrades()
+		end
+		if customizeWindow.Visible then
+			refreshCustomize()
 		end
 		updateTutorial()
 		task.wait(0.1)
