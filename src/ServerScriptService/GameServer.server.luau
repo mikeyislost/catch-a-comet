@@ -90,7 +90,8 @@ local function incomeRate(data): number
 		total += Config.GetRarity(rarityName).Rate
 	end
 	-- Stardust Refinery: +10% per level
-	return total * (1 + 0.1 * upLevel(data, "Refinery"))
+	-- Rebirth: +25% per rebirth (additive)
+	return total * (1 + 0.1 * upLevel(data, "Refinery")) * (1 + Config.RebirthBonus * (data.Rebirths or 0))
 end
 
 -- Cosmetics data helpers --------------------------------------------------------
@@ -168,6 +169,10 @@ local function shieldCooldown(data): number
 	return math.max(30, Config.FreeShieldCooldown - 15 * upLevel(data, "ShieldGen"))
 end
 
+local function canRebirth(data): boolean
+	return observatoryLevel(data) >= Config.RebirthMinObsLevel and data.Pads >= Config.RebirthMinPads
+end
+
 -- Every Stardust gain goes through here so lifetime earnings (the leaderboard stat) stay right.
 -- Spending only lowers Stardust, never TotalEarned.
 local function earn(data, amount: number)
@@ -231,6 +236,38 @@ local function refreshAttributes(player: Player)
 	data.Settings = data.Settings or {}
 	player:SetAttribute("Set_HighDetail", data.Settings.HighDetail)
 	player:SetAttribute("Set_Sfx", data.Settings.Sfx)
+	-- Rebirth info for the confirm dialog, the player list and the head tag
+	local rebirths = data.Rebirths or 0
+	player:SetAttribute("Rebirths", rebirths)
+	player:SetAttribute("RebirthCost", Config.RebirthCost(rebirths))
+	player:SetAttribute("RebirthReady", canRebirth(data))
+	local rebirthStat = player:FindFirstChild("leaderstats") and player.leaderstats:FindFirstChild("Rebirths")
+	if rebirthStat then
+		(rebirthStat :: IntValue).Value = rebirths
+	end
+	local head = player.Character and player.Character:FindFirstChild("Head")
+	if head and rebirths > 0 then
+		local tag = head:FindFirstChild("RebirthTag") :: BillboardGui?
+		if not tag then
+			local newTag = Instance.new("BillboardGui")
+			newTag.Name = "RebirthTag"
+			newTag.Size = UDim2.fromOffset(80, 26)
+			newTag.StudsOffset = Vector3.new(0, 2.6, 0)
+			newTag.MaxDistance = 80
+			local text = Instance.new("TextLabel")
+			text.Name = "Text"
+			text.Size = UDim2.fromScale(1, 1)
+			text.BackgroundTransparency = 1
+			text.TextScaled = true
+			text.Font = Enum.Font.GothamBlack
+			text.TextColor3 = Color3.fromRGB(200, 120, 255)
+			text.TextStrokeTransparency = 0.2
+			text.Parent = newTag
+			newTag.Parent = head
+			tag = newTag
+		end
+		((tag :: BillboardGui):FindFirstChild("Text") :: TextLabel).Text = ("Rebirth %d"):format(rebirths)
+	end
 
 	local leaderstats = player:FindFirstChild("leaderstats")
 	local stardust = leaderstats and leaderstats:FindFirstChild("Stardust")
@@ -1580,6 +1617,31 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 			data.Settings = data.Settings or {}
 			data.Settings[arg] = arg2
 		end
+	elseif action == "Rebirth" then
+		local cost = Config.RebirthCost(data.Rebirths or 0)
+		if not canRebirth(data) then
+			Notify:FireClient(player, ("Rebirth unlocks at Observatory Lv %d with %d pads."):format(Config.RebirthMinObsLevel, Config.RebirthMinPads))
+		elseif data.Stardust < cost then
+			Notify:FireClient(player, "Not enough Stardust to rebirth!", "NotEnough")
+		else
+			dropComet(player)
+			-- Reset the run; cosmetics, Comet Index, Robux items, settings and TotalEarned are kept
+			data.Rebirths = (data.Rebirths or 0) + 1
+			data.Stardust = 0
+			data.SpeedLevel = 0
+			data.Pads = Config.StartPads
+			data.Comets = {}
+			data.Upgrades = {}
+			renderPlot(player)
+			applySpeed(player)
+			local plot = playerPlot[player]
+			if plot then
+				Fx:FireAllClients("Build", plot.Deposit.Position, Color3.fromRGB(200, 120, 255))
+			end
+			Fx:FireClient(player, "Shower")
+			notifyAll(("%s REBIRTHED! Rebirth %d: income x%.2f forever"):format(player.DisplayName, data.Rebirths, 1 + Config.RebirthBonus * data.Rebirths), "Big")
+			task.spawn(PlayerData.Save, player)
+		end
 	elseif action == "TutorialDone" then
 		data.TutorialDone = true
 	end
@@ -1603,11 +1665,15 @@ local BUTTONS = {
 	{ Key = "Tractor", X = 22, Z = 6, Unlock = function(d) return d.Pads >= 5 end },
 	{ Key = "ShieldGen", X = 28, Z = 6, Unlock = function(d) return observatoryLevel(d) >= 3 end },
 	{ Key = "Alarm", X = 22, Z = 14, Unlock = function(d) return upLevel(d, "ShieldGen") >= 1 end },
+	{ Key = "Rebirth", Name = "Rebirth", X = 28, Z = 14, Unlock = function(d) return canRebirth(d) end },
 }
 
 -- Returns current level, max level and next cost for a button
 local function buttonState(data, def): (number, number, number?)
-	if def.Key == "Pads" then
+	if def.Key == "Rebirth" then
+		local r = data.Rebirths or 0
+		return r, math.huge, Config.RebirthCost(r)
+	elseif def.Key == "Pads" then
 		return data.Pads, Config.MaxPads, data.Pads < Config.MaxPads and Config.PadCost(data.Pads) or nil
 	elseif def.Key == "Speed" then
 		return data.SpeedLevel, Config.MaxSpeedLevel, data.SpeedLevel < Config.MaxSpeedLevel and Config.SpeedCost(data.SpeedLevel) or nil
@@ -1663,7 +1729,10 @@ local function buildPlotExtras(plot)
 				return
 			end
 			buttonDebounce[who] = t + 0.8
-			if def.Key == "Pads" then
+			if def.Key == "Rebirth" then
+				Fx:FireClient(who, "RebirthPrompt") -- the client shows a confirm dialog first
+				return
+			elseif def.Key == "Pads" then
 				handleRequest(who, "BuyPad")
 			elseif def.Key == "Speed" then
 				handleRequest(who, "BuySpeed")
@@ -1775,7 +1844,10 @@ function refreshBaseExtras(player: Player?, emptyPlot)
 		if visible and data then
 			local lv, max, cost = buttonState(data, def)
 			local name = def.Name or Config.GetUpgrade(def.Key).Name
-			if not cost then
+			if def.Key == "Rebirth" then
+				b.Part.Color = data.Stardust >= (cost or 0) and Color3.fromRGB(190, 90, 255) or Color3.fromRGB(110, 110, 120)
+				b.Label.Text = ("REBIRTH  #%d\n%s"):format(lv + 1, Config.FormatNumber(cost or 0))
+			elseif not cost then
 				b.Part.Color = Color3.fromRGB(255, 200, 60)
 				b.Label.Text = ("%s\nMAX"):format(name)
 			else
@@ -1870,6 +1942,10 @@ local function onPlayerAdded(player: Player)
 	local stardust = Instance.new("NumberValue")
 	stardust.Name = "Stardust"
 	stardust.Parent = leaderstats
+	local rebirthsStat = Instance.new("IntValue")
+	rebirthsStat.Name = "Rebirths"
+	rebirthsStat.Value = data.Rebirths or 0
+	rebirthsStat.Parent = leaderstats
 	leaderstats.Parent = player
 
 	local plot = assignPlot(player)

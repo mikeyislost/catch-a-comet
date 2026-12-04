@@ -424,6 +424,8 @@ local function upgradeRow(order: number, key: string, desc: string, onClick: () 
 	upgradeRows[key] = { Title = title, Button = b }
 end
 
+local openRebirthConfirm: () -> () = function() end -- set up once the Rebirth dialog exists
+
 upgradeRow(1, "Speed", "Walk faster: +2 speed per level", function()
 	Request:FireServer("BuySpeed")
 end)
@@ -435,6 +437,9 @@ for i, def in Config.Upgrades do
 		Request:FireServer("BuyUpgrade", def.Key)
 	end)
 end
+upgradeRow(50, "Rebirth", "Reset your run for a permanent +25% income", function()
+	openRebirthConfirm()
+end)
 
 -- Comet Index card at the bottom of the list
 local indexCard = Instance.new("Frame")
@@ -499,6 +504,16 @@ local function refreshUpgrades()
 		local row = upgradeRows[def.Key]
 		row.Title.Text = ("%s  Lv %d/%d"):format(def.Name, lv, def.Max)
 		setPrice(row.Button, lv < def.Max and Config.UpgradeCost(def, lv) or nil, money)
+	end
+
+	local rebirths = player:GetAttribute("Rebirths") or 0
+	local rebirthRow = upgradeRows.Rebirth
+	rebirthRow.Title.Text = ("Rebirth  #%d  (x%.2f now)"):format(rebirths + 1, 1 + Config.RebirthBonus * rebirths)
+	if player:GetAttribute("RebirthReady") then
+		setPrice(rebirthRow.Button, player:GetAttribute("RebirthCost") or 0, money)
+	else
+		rebirthRow.Button.Text = "LOCKED"
+		rebirthRow.Button.BackgroundColor3 = COLORS.Muted
 	end
 
 	local discovered = {}
@@ -832,6 +847,39 @@ settingsButton.MouseButton1Click:Connect(function()
 	showWindow(settingsWindow)
 end)
 
+-------------------------------------------------------------------------------
+-- Rebirth confirm dialog
+-------------------------------------------------------------------------------
+
+local rebirthWindow, rebirthBody = makeWindow("Rebirth?", 330)
+local rebirthText = label(rebirthBody, "", UDim2.new(1, 0, 0, 170), UDim2.fromOffset(0, 0))
+rebirthText.TextWrapped = true
+local rebirthYes = button(rebirthBody, "REBIRTH", UDim2.new(0.48, 0, 0, 64), UDim2.new(0, 0, 0, 190), Color3.fromRGB(170, 90, 255))
+local rebirthNo = button(rebirthBody, "Not yet", UDim2.new(0.48, 0, 0, 64), UDim2.new(0.52, 0, 0, 190), COLORS.Bad)
+
+openRebirthConfirm = function()
+	local rebirths = player:GetAttribute("Rebirths") or 0
+	if not player:GetAttribute("RebirthReady") then
+		toast(("Rebirth unlocks at Observatory Lv %d with %d pads."):format(Config.RebirthMinObsLevel, Config.RebirthMinPads), "Bad")
+		return
+	end
+	rebirthText.Text = ("Reset your Stardust, Speed, pads and upgrades.\nKeep your cosmetics, Comet Index and Robux items.\n\nCost: %s Stardust\nIncome after: x%.2f forever"):format(
+		Config.FormatNumber(player:GetAttribute("RebirthCost") or 0),
+		1 + Config.RebirthBonus * (rebirths + 1)
+	)
+	showWindow(rebirthWindow)
+end
+
+rebirthYes.MouseButton1Click:Connect(function()
+	Request:FireServer("Rebirth")
+	rebirthWindow.Visible = false
+	openWindow = nil
+end)
+rebirthNo.MouseButton1Click:Connect(function()
+	rebirthWindow.Visible = false
+	openWindow = nil
+end)
+
 -- Starport kiosks open the same windows as the HUD buttons
 game:GetService("ProximityPromptService").PromptTriggered:Connect(function(prompt)
 	if prompt.Name == "OpenUpgrades" then
@@ -973,6 +1021,8 @@ Fx.OnClientEvent:Connect(function(kind: string, position: Vector3?, color: Color
 		task.delay(Config.LandingWarning + 1.6, function()
 			beamPart:Destroy()
 		end)
+	elseif kind == "RebirthPrompt" then
+		openRebirthConfirm()
 	elseif kind == "Build" and position then
 		-- Tycoon build-in: a sparkle burst where the new machinery appears
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?

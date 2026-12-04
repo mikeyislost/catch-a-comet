@@ -188,6 +188,17 @@ end
 -- A comet bumped off a full base (or sold) is worth this many seconds of its income.
 Config.ReplaceSellSeconds = 30
 
+-- Rebirth: reset Stardust, pads and upgrades for a permanent income bonus
+Config.RebirthBonus = 0.25        -- +25% income per rebirth (additive)
+Config.RebirthBaseCost = 500000   -- Stardust needed for the first rebirth (GUESS)
+Config.RebirthCostGrowth = 3      -- each rebirth costs 3x the last
+Config.RebirthMinObsLevel = 20    -- the base must be built out first...
+Config.RebirthMinPads = 8         -- ...and have at least this many pads
+
+function Config.RebirthCost(rebirths: number): number
+	return math.floor(Config.RebirthBaseCost * Config.RebirthCostGrowth ^ rebirths)
+end
+
 Config.OfflineRate = 0.5          -- offline earnings at 50% of live income
 Config.OfflineCapSeconds = 8 * 3600
 
