@@ -1,0 +1,149 @@
+-- PlayerData (ModuleScript in ServerScriptService)
+-- Loads and saves each player's progress with DataStoreService.
+-- In Studio, turn on Game Settings > Security > "Enable Studio Access to API Services"
+-- or nothing will save (the game still runs).
+
+local DataStoreService = game:GetService("DataStoreService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Config"))
+
+local STORE_NAME = "CatchAComet_v1"
+local MAX_RECEIPTS = 100
+
+local store = nil
+do
+	local ok, err = pcall(function()
+		store = DataStoreService:GetDataStore(STORE_NAME)
+	end)
+	if not ok then
+		warn("[PlayerData] DataStore unavailable, progress will not save:", err)
+	end
+end
+
+local PlayerData = {}
+local profiles = {} -- [Player] = { Data = table, CanSave = boolean }
+
+local function defaultData()
+	return {
+		Stardust = 0,
+		TotalEarned = 0,        -- lifetime Stardust earned (leaderboard stat, never goes down)
+		SpeedLevel = 0,
+		Pads = Config.StartPads,
+		Comets = {},            -- list of rarity names, one per filled pad
+		Upgrades = {},          -- [upgradeKey] = level (see Config.Upgrades)
+		Discovered = {},        -- [rarityName] = true
+		LastOnline = 0,
+		PendingOffline = 0,
+		StarterPackBought = false,
+		TutorialDone = false,
+		ShieldUntil = 0,        -- unix time (paid shield)
+		SpeedBoostUntil = 0,    -- unix time
+		SpeedBoostAmount = 0,
+		Receipts = {},          -- [purchaseId] = unix time, so a purchase is never granted twice
+	}
+end
+
+local function reconcile(data)
+	-- Profiles saved before TotalEarned existed start from their current Stardust
+	if data.TotalEarned == nil then
+		data.TotalEarned = data.Stardust or 0
+	end
+	local template = defaultData()
+	for key, value in template do
+		if data[key] == nil then
+			data[key] = value
+		end
+	end
+	return data
+end
+
+local function keyFor(player: Player): string
+	return "player_" .. player.UserId
+end
+
+function PlayerData.Load(player: Player)
+	local data = nil
+	local canSave = store ~= nil
+
+	if store then
+		for attempt = 1, 3 do
+			local ok, result = pcall(function()
+				return store:GetAsync(keyFor(player))
+			end)
+			if ok then
+				data = result
+				break
+			end
+			warn(("[PlayerData] Load attempt %d failed for %s: %s"):format(attempt, player.Name, tostring(result)))
+			if attempt == 3 then
+				-- Never overwrite real progress with a blank profile.
+				canSave = false
+			else
+				task.wait(1.5)
+			end
+		end
+	end
+
+	local profile = {
+		Data = reconcile(type(data) == "table" and data or defaultData()),
+		CanSave = canSave,
+	}
+	profiles[player] = profile
+	return profile
+end
+
+function PlayerData.Get(player: Player)
+	return profiles[player]
+end
+
+local function pruneReceipts(data)
+	local list = {}
+	for id, t in data.Receipts do
+		table.insert(list, { Id = id, T = t })
+	end
+	if #list <= MAX_RECEIPTS then
+		return
+	end
+	table.sort(list, function(a, b)
+		return a.T > b.T
+	end)
+	local keep = {}
+	for i = 1, MAX_RECEIPTS do
+		keep[list[i].Id] = list[i].T
+	end
+	data.Receipts = keep
+end
+
+function PlayerData.Save(player: Player): boolean
+	local profile = profiles[player]
+	if not profile or not profile.CanSave or not store then
+		return false
+	end
+	local data = profile.Data
+	data.LastOnline = os.time()
+	pruneReceipts(data)
+
+	for attempt = 1, 3 do
+		local ok, err = pcall(function()
+			store:SetAsync(keyFor(player), data, { player.UserId })
+		end)
+		if ok then
+			return true
+		end
+		warn(("[PlayerData] Save attempt %d failed for %s: %s"):format(attempt, player.Name, tostring(err)))
+		task.wait(1)
+	end
+	return false
+end
+
+function PlayerData.Release(player: Player)
+	PlayerData.Save(player)
+	profiles[player] = nil
+end
+
+function PlayerData.All()
+	return profiles
+end
+
+return PlayerData

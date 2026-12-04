@@ -1,0 +1,1334 @@
+-- GameServer (Script in ServerScriptService)
+-- Catch a Comet: comets fall into the crater, players grab them, carry them home,
+-- and earn Stardust. Carriers can be bonked, bases can be raided unless shielded.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local MarketplaceService = game:GetService("MarketplaceService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local Config = require(ReplicatedStorage:WaitForChild("Config"))
+local PlayerData = require(script.Parent:WaitForChild("PlayerData"))
+local MapBuilder = require(script.Parent:WaitForChild("MapBuilder"))
+
+local Map = MapBuilder.Build()
+require(script.Parent:WaitForChild("Leaderboards")).Start(Map.Hub and Map.Hub.BoardSlots)
+
+-------------------------------------------------------------------------------
+-- Remotes
+-------------------------------------------------------------------------------
+
+local remotes = Instance.new("Folder")
+remotes.Name = "Remotes"
+remotes.Parent = ReplicatedStorage
+
+local function makeRemote(name: string): RemoteEvent
+	local r = Instance.new("RemoteEvent")
+	r.Name = name
+	r.Parent = remotes
+	return r
+end
+
+local Notify = makeRemote("Notify")             -- server -> client: (text, kind?)
+local Fx = makeRemote("Fx")                     -- server -> client: (kind, position?, color?)
+local Knockback = makeRemote("Knockback")       -- server -> client: (velocity)
+local OfflinePopup = makeRemote("OfflinePopup") -- server -> client: (amount)
+local Request = makeRemote("Request")           -- client -> server: (action)
+
+-------------------------------------------------------------------------------
+-- State
+-------------------------------------------------------------------------------
+
+local plotOwners = {} -- [plotIndex] = Player
+local playerPlot = {} -- [Player] = plot table from MapBuilder
+local carrying = {}   -- [Player] = comet Part
+local bonkReady = {}  -- [Player] = os.clock() when the bonker can swing again
+local freeShieldUntil = {} -- [Player] = unix time
+local freeShieldReady = {} -- [Player] = unix time
+local arenaCometCount = 0
+
+local function now(): number
+	return os.time()
+end
+
+local function notifyAll(text: string, kind: string?)
+	Notify:FireAllClients(text, kind)
+end
+
+-------------------------------------------------------------------------------
+-- Helpers
+-------------------------------------------------------------------------------
+
+local function getRoot(player: Player): BasePart?
+	local character = player.Character
+	if not character then
+		return nil
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 then
+		return nil
+	end
+	return character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+local function upLevel(data, key: string): number
+	return (data.Upgrades and data.Upgrades[key]) or 0
+end
+
+local function observatoryLevel(data): number
+	local total = 0
+	for _, def in Config.Upgrades do
+		total += upLevel(data, def.Key)
+	end
+	return total
+end
+
+local function incomeRate(data): number
+	local total = 0
+	for _, rarityName in data.Comets do
+		total += Config.GetRarity(rarityName).Rate
+	end
+	-- Stardust Refinery: +10% per level
+	return total * (1 + 0.1 * upLevel(data, "Refinery"))
+end
+
+local function shieldDuration(data): number
+	return Config.FreeShieldDuration + 10 * upLevel(data, "ShieldGen")
+end
+
+local function shieldCooldown(data): number
+	return math.max(30, Config.FreeShieldCooldown - 15 * upLevel(data, "ShieldGen"))
+end
+
+-- Every Stardust gain goes through here so lifetime earnings (the leaderboard stat) stay right.
+-- Spending only lowers Stardust, never TotalEarned.
+local function earn(data, amount: number)
+	data.Stardust += amount
+	data.TotalEarned = (data.TotalEarned or 0) + amount
+end
+
+local function isShielded(player: Player): boolean
+	local profile = PlayerData.Get(player)
+	if profile and profile.Data.ShieldUntil > now() then
+		return true
+	end
+	return (freeShieldUntil[player] or 0) > now()
+end
+
+local function discoveredString(data): string
+	local names = {}
+	for _, r in Config.Rarities do
+		if data.Discovered[r.Name] then
+			table.insert(names, r.Name)
+		end
+	end
+	return table.concat(names, ",")
+end
+
+local function refreshAttributes(player: Player)
+	local profile = PlayerData.Get(player)
+	if not profile then
+		return
+	end
+	local data = profile.Data
+	local plot = playerPlot[player]
+
+	player:SetAttribute("Rate", incomeRate(data))
+	player:SetAttribute("SpeedLevel", data.SpeedLevel)
+	player:SetAttribute("Pads", data.Pads)
+	player:SetAttribute("CometCount", #data.Comets)
+	player:SetAttribute("ShieldUntil", math.max(data.ShieldUntil, freeShieldUntil[player] or 0))
+	player:SetAttribute("FreeShieldReadyAt", freeShieldReady[player] or 0)
+	player:SetAttribute("StarterPackBought", data.StarterPackBought)
+	player:SetAttribute("TutorialDone", data.TutorialDone)
+	player:SetAttribute("BoostUntil", data.SpeedBoostUntil)
+	player:SetAttribute("Discovered", discoveredString(data))
+	player:SetAttribute("Carrying", carrying[player] ~= nil)
+	player:SetAttribute("PlotIndex", plot and plot.Index or 0)
+	player:SetAttribute("TotalEarned", math.floor(data.TotalEarned or 0))
+	for _, def in Config.Upgrades do
+		player:SetAttribute("Up_" .. def.Key, upLevel(data, def.Key))
+	end
+	player:SetAttribute("ObsLevel", observatoryLevel(data))
+
+	local leaderstats = player:FindFirstChild("leaderstats")
+	local stardust = leaderstats and leaderstats:FindFirstChild("Stardust")
+	if stardust then
+		(stardust :: NumberValue).Value = math.floor(data.Stardust)
+	end
+end
+
+local function applySpeed(player: Player)
+	local profile = PlayerData.Get(player)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not profile or not humanoid then
+		return
+	end
+	local data = profile.Data
+	local speed = Config.BaseWalkSpeed + data.SpeedLevel * Config.SpeedPerLevel
+	if data.SpeedBoostUntil > now() then
+		speed += data.SpeedBoostAmount
+	end
+	if carrying[player] then
+		-- Tractor Beam: +5% carry speed per level (never faster than walking)
+		speed *= math.min(1, Config.CarrySpeedMultiplier + 0.05 * upLevel(data, "Tractor"))
+	end
+	-- Alarm Turret: intruders standing on someone else's base are slowed
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if root then
+		for owner, plot in playerPlot do
+			if owner ~= player then
+				local ownerProfile = PlayerData.Get(owner)
+				local alarm = ownerProfile and upLevel(ownerProfile.Data, "Alarm") or 0
+				if alarm > 0 then
+					local rel = plot.Origin:PointToObjectSpace(root.Position)
+					if math.abs(rel.X) < 32 and math.abs(rel.Z) < 32 then
+						speed *= 1 - 0.08 * alarm
+					end
+				end
+			end
+		end
+	end
+	humanoid.WalkSpeed = speed
+end
+
+local function addStardust(player: Player, amount: number)
+	local profile = PlayerData.Get(player)
+	if not profile then
+		return
+	end
+	earn(profile.Data, amount)
+	refreshAttributes(player)
+end
+
+-------------------------------------------------------------------------------
+-- Comet parts
+-------------------------------------------------------------------------------
+
+local function rollRarity(luck: number): string
+	local total = 0
+	local weights = {}
+	for i, r in Config.Rarities do
+		local w = r.Weight
+		if i >= 3 then
+			w *= luck
+		end
+		weights[i] = w
+		total += w
+	end
+	local roll = math.random() * total
+	for i, r in Config.Rarities do
+		roll -= weights[i]
+		if roll <= 0 then
+			return r.Name
+		end
+	end
+	return Config.Rarities[1].Name
+end
+
+local function makeComet(rarityName: string): Part
+	local rarity = Config.GetRarity(rarityName)
+	local comet = Instance.new("Part")
+	comet.Name = "Comet"
+	comet.Shape = Enum.PartType.Ball
+	comet.Size = Vector3.new(3.5, 3.5, 3.5) * (1 + (Config.RarityIndex(rarityName) - 1) * 0.12)
+	comet.Material = Enum.Material.Neon
+	comet.Color = rarity.Color
+	comet.Anchored = true
+	comet.CanCollide = false
+	comet.CastShadow = false
+	comet:SetAttribute("Rarity", rarityName)
+
+	local light = Instance.new("PointLight")
+	light.Color = rarity.Color
+	light.Range = 14
+	light.Brightness = 2
+	light.Parent = comet
+
+	local trail = Instance.new("ParticleEmitter")
+	trail.Name = "Sparkles"
+	trail.Color = ColorSequence.new(rarity.Color)
+	trail.LightEmission = 1
+	trail.Size = NumberSequence.new(0.4, 0)
+	trail.Lifetime = NumberRange.new(0.5, 1)
+	trail.Rate = 10 + Config.RarityIndex(rarityName) * 8
+	trail.Speed = NumberRange.new(1, 3)
+	trail.SpreadAngle = Vector2.new(180, 180)
+	trail.Parent = comet
+
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(140, 44)
+	gui.StudsOffset = Vector3.new(0, 3.5, 0)
+	gui.AlwaysOnTop = true
+	gui.MaxDistance = 80
+	gui.Parent = comet
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.TextScaled = true
+	label.Font = Enum.Font.GothamBlack
+	label.TextColor3 = rarity.Color
+	label.TextStrokeTransparency = 0.2
+	label.Text = ("%s\n+%s/s"):format(rarityName, Config.FormatNumber(rarity.Rate))
+	label.Parent = gui
+
+	return comet
+end
+
+local function addPrompt(comet: Part, actionText: string): ProximityPrompt
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = actionText
+	prompt.ObjectText = comet:GetAttribute("Rarity") .. " Comet"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt.Parent = comet
+	return prompt
+end
+
+-- Forward declarations
+local pickUp
+local renderPlot
+local renderUpgradeVisuals
+
+-- Recolour a comet in place (used by the Telescope upgrade)
+local function retintComet(comet: Part, rarityName: string)
+	local rarity = Config.GetRarity(rarityName)
+	comet:SetAttribute("Rarity", rarityName)
+	comet.Color = rarity.Color
+	comet.Size = Vector3.new(3.5, 3.5, 3.5) * (1 + (Config.RarityIndex(rarityName) - 1) * 0.12)
+	local light = comet:FindFirstChildOfClass("PointLight")
+	if light then
+		light.Color = rarity.Color
+	end
+	local sparkles = comet:FindFirstChild("Sparkles")
+	if sparkles then
+		(sparkles :: ParticleEmitter).Color = ColorSequence.new(rarity.Color)
+	end
+	local gui = comet:FindFirstChildOfClass("BillboardGui")
+	local label = gui and gui:FindFirstChildOfClass("TextLabel")
+	if label then
+		label.TextColor3 = rarity.Color
+		label.Text = ("%s\n+%s/s"):format(rarityName, Config.FormatNumber(rarity.Rate))
+	end
+	local prompt = comet:FindFirstChildOfClass("ProximityPrompt")
+	if prompt then
+		prompt.ObjectText = rarityName .. " Comet"
+	end
+end
+
+local function scheduleDespawn(comet: Part)
+	local token = (comet:GetAttribute("DespawnToken") or 0) + 1
+	comet:SetAttribute("DespawnToken", token)
+	task.delay(Config.CometLifetime, function()
+		if comet.Parent and comet:GetAttribute("State") == "Arena" and comet:GetAttribute("DespawnToken") == token then
+			arenaCometCount -= 1
+			comet:Destroy()
+		end
+	end)
+end
+
+local function placeInArena(comet: Part, position: Vector3)
+	comet.Anchored = true
+	comet.CFrame = CFrame.new(position)
+	comet:SetAttribute("State", "Arena")
+	comet.Parent = Map.Comets
+
+	local prompt = comet:FindFirstChildOfClass("ProximityPrompt")
+	if not prompt then
+		prompt = addPrompt(comet, "Grab")
+		prompt.Triggered:Connect(function(player)
+			pickUp(player, comet)
+		end)
+	end
+	prompt.Enabled = true
+	scheduleDespawn(comet)
+end
+
+local function randomArenaPoint(rarityName: string?): Vector3
+	-- Rare-or-better comets favour the glowing impact core in the middle of the crater
+	if rarityName and Map.CoreRadius and Config.RarityIndex(rarityName) >= 3 and math.random() < (Config.CoreChance or 0) then
+		local rc = math.sqrt(math.random()) * Map.CoreRadius
+		local ac = math.random() * math.pi * 2
+		return Vector3.new(math.cos(ac) * rc, 2.5, math.sin(ac) * rc)
+	end
+	local r = math.sqrt(math.random()) * Map.ArenaRadius * 0.85
+	local a = math.random() * math.pi * 2
+	return Vector3.new(math.cos(a) * r, 2.5, math.sin(a) * r)
+end
+
+local function spawnComet(luck: number, ignoreCap: boolean?)
+	if not ignoreCap and arenaCometCount >= Config.MaxCometsInArena then
+		return
+	end
+	arenaCometCount += 1
+
+	local rarityName = rollRarity(luck)
+	local rarity = Config.GetRarity(rarityName)
+	local target = randomArenaPoint(rarityName)
+
+	-- Satellite Uplink: early ping for rare drops (Lv1 Legendary+, Lv2 Epic+, Lv3 Rare+)
+	local idx = Config.RarityIndex(rarityName)
+	for player, profile in PlayerData.All() do
+		local uplink = upLevel(profile.Data, "Uplink")
+		if uplink > 0 and player.Parent and idx >= 6 - uplink then
+			Fx:FireClient(player, "Uplink", target, rarity.Color)
+			Notify:FireClient(player, ("Uplink: a %s comet is about to land!"):format(string.upper(rarityName)), "Good")
+		end
+	end
+
+	-- Landing marker: players see where it will hit and race for it
+	local marker = Instance.new("Part")
+	marker.Name = "LandingMarker"
+	marker.Shape = Enum.PartType.Cylinder
+	marker.Size = Vector3.new(0.2, 9, 9)
+	marker.CFrame = CFrame.new(target.X, 0.2, target.Z) * CFrame.Angles(0, 0, math.rad(90))
+	marker.Anchored = true
+	marker.CanCollide = false
+	marker.CanQuery = false
+	marker.Material = Enum.Material.Neon
+	marker.Color = Color3.fromRGB(255, 70, 70)
+	marker.Transparency = 0.35
+	marker.Parent = Map.Comets
+	TweenService:Create(
+		marker,
+		TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{ Transparency = 0.8 }
+	):Play()
+
+	task.delay(Config.LandingWarning - 0.6, function()
+		local comet = makeComet(rarityName)
+		comet.CFrame = CFrame.new(target + Vector3.new(30, 160, 20))
+		comet:SetAttribute("State", "Falling")
+		comet.Parent = Map.Comets
+		local fall = TweenService:Create(comet, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			CFrame = CFrame.new(target),
+		})
+		fall:Play()
+		fall.Completed:Wait()
+		marker:Destroy()
+
+		local boom = Instance.new("Explosion")
+		boom.Position = target
+		boom.BlastRadius = 6
+		boom.BlastPressure = 0
+		boom.DestroyJointRadiusPercent = 0
+		boom.Parent = Workspace
+
+		Fx:FireAllClients("Impact", target, rarity.Color)
+		placeInArena(comet, target)
+
+		if Config.RarityIndex(rarityName) >= 5 then
+			notifyAll(("A %s comet just landed in the crater!"):format(string.upper(rarityName)), "Big")
+		end
+	end)
+end
+
+-------------------------------------------------------------------------------
+-- Carrying
+-------------------------------------------------------------------------------
+
+local function attachToPlayer(player: Player, comet: Part): boolean
+	local root = getRoot(player)
+	if not root then
+		return false
+	end
+	local prompt = comet:FindFirstChildOfClass("ProximityPrompt")
+	if prompt then
+		prompt.Enabled = false
+	end
+	comet:SetAttribute("State", "Carried")
+	comet:SetAttribute("Carrier", player.UserId)
+	comet.Massless = true
+	comet.CFrame = root.CFrame * CFrame.new(0, 4.5, 0)
+	local weld = Instance.new("WeldConstraint")
+	weld.Name = "CarryWeld"
+	weld.Part0 = root
+	weld.Part1 = comet
+	weld.Parent = comet
+	comet.Anchored = false
+	comet.Parent = Map.Comets
+
+	carrying[player] = comet
+	applySpeed(player)
+	refreshAttributes(player)
+	Fx:FireClient(player, "Pickup", comet.Position, comet.Color)
+	return true
+end
+
+function pickUp(player: Player, comet: Part)
+	if carrying[player] then
+		Notify:FireClient(player, "You can only carry one comet at a time!")
+		return
+	end
+	if comet:GetAttribute("State") ~= "Arena" then
+		return
+	end
+	if attachToPlayer(player, comet) then
+		arenaCometCount -= 1
+		-- Telescope: +3% per level to bump the comet up one rarity
+		local profile = PlayerData.Get(player)
+		local tele = profile and upLevel(profile.Data, "Telescope") or 0
+		local idx = Config.RarityIndex(comet:GetAttribute("Rarity"))
+		if tele > 0 and idx < #Config.Rarities and math.random() < 0.03 * tele then
+			local better = Config.Rarities[idx + 1].Name
+			retintComet(comet, better)
+			Fx:FireClient(player, "Pickup", comet.Position, comet.Color)
+			Notify:FireClient(player, ("Telescope boost! It's actually a %s comet!"):format(string.upper(better)), "Good")
+		end
+	end
+end
+
+local function dropComet(player: Player)
+	local comet = carrying[player]
+	if not comet then
+		return
+	end
+	carrying[player] = nil
+
+	local weld = comet:FindFirstChild("CarryWeld")
+	if weld then
+		weld:Destroy()
+	end
+	comet:SetAttribute("Carrier", nil)
+
+	if not comet.Parent then
+		return
+	end
+
+	-- Drop it on the ground where the carrier was
+	local pos = comet.Position
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore: { Instance } = { Map.Comets }
+	if player.Character then
+		table.insert(ignore, player.Character)
+	end
+	params.FilterDescendantsInstances = ignore
+	local hit = Workspace:Raycast(pos, Vector3.new(0, -50, 0), params)
+	local groundY = hit and hit.Position.Y or 0
+	arenaCometCount += 1
+	placeInArena(comet, Vector3.new(pos.X, groundY + 2.5, pos.Z))
+
+	applySpeed(player)
+	refreshAttributes(player)
+end
+
+-------------------------------------------------------------------------------
+-- Bases
+-------------------------------------------------------------------------------
+
+local function sellValue(rarityName: string): number
+	return Config.GetRarity(rarityName).Rate * Config.ReplaceSellSeconds
+end
+
+-- Adds a comet to a player's base. Returns a message for the player.
+local function storeComet(player: Player, rarityName: string): string
+	local profile = PlayerData.Get(player)
+	if not profile then
+		return ""
+	end
+	local data = profile.Data
+	data.Discovered[rarityName] = true
+
+	if #data.Comets < data.Pads then
+		table.insert(data.Comets, rarityName)
+		return ("%s comet stored! +%s Stardust/s"):format(rarityName, Config.FormatNumber(Config.GetRarity(rarityName).Rate))
+	end
+
+	-- Base full: keep the better comet, sell the worse one
+	local worstIndex, worstRate = 1, math.huge
+	for i, name in data.Comets do
+		local rate = Config.GetRarity(name).Rate
+		if rate < worstRate then
+			worstIndex, worstRate = i, rate
+		end
+	end
+
+	if Config.GetRarity(rarityName).Rate > worstRate then
+		local sold = data.Comets[worstIndex]
+		data.Comets[worstIndex] = rarityName
+		earn(data, sellValue(sold))
+		return ("Base full! Swapped out a %s for %s Stardust. Buy more pads in Upgrades."):format(
+			sold,
+			Config.FormatNumber(sellValue(sold))
+		)
+	end
+
+	earn(data, sellValue(rarityName))
+	return ("Base full! Sold the %s for %s Stardust. Buy more pads in Upgrades."):format(
+		rarityName,
+		Config.FormatNumber(sellValue(rarityName))
+	)
+end
+
+local function deposit(player: Player)
+	local comet = carrying[player]
+	if not comet then
+		return
+	end
+	carrying[player] = nil
+	local rarityName = comet:GetAttribute("Rarity") :: string
+	comet:Destroy()
+
+	local message = storeComet(player, rarityName)
+	renderPlot(player)
+	applySpeed(player)
+	refreshAttributes(player)
+
+	local plot = playerPlot[player]
+	Fx:FireClient(player, "Deposit", plot and plot.Deposit.Position, Config.GetRarity(rarityName).Color)
+	Notify:FireClient(player, message, "Good")
+
+	if Config.RarityIndex(rarityName) >= 4 then
+		local article = string.find(rarityName, "^[AEIOU]") and "an" or "a"
+		notifyAll(("%s brought home %s %s comet!"):format(player.DisplayName, article, string.upper(rarityName)), "Big")
+	end
+end
+
+local function trySteal(thief: Player, owner: Player, padIndex: number, expected: string)
+	-- Every rejection tells the thief why, so a steal never silently "does nothing"
+	local function reject(reason: string, message: string)
+		print(("[Steal] %s -> %s pad %d (%s): %s"):format(thief.Name, owner.Name, padIndex, expected, reason))
+		Notify:FireClient(thief, message, "Bad")
+	end
+	if thief == owner then
+		reject("own comet", "That's your own comet!")
+		return
+	end
+	if not owner.Parent then
+		reject("owner left", "That observatory's owner has left.")
+		return
+	end
+	if carrying[thief] then
+		reject("already carrying", "You can only carry one comet at a time!")
+		return
+	end
+	if isShielded(owner) then
+		reject("shielded", "Their shield is up! Come back later.")
+		return
+	end
+	if not getRoot(thief) then
+		reject("thief dead", "You can't steal right now.")
+		return
+	end
+	local profile = PlayerData.Get(owner)
+	if not profile then
+		reject("no owner profile", "Their base is still loading. Try again.")
+		return
+	end
+	if profile.Data.Comets[padIndex] ~= expected then
+		reject("pad changed", "That comet just moved. Try again!")
+		renderPlot(owner)
+		return
+	end
+	print(("[Steal] %s stole %s from %s pad %d"):format(thief.Name, expected, owner.Name, padIndex))
+
+	table.remove(profile.Data.Comets, padIndex)
+	renderPlot(owner)
+	refreshAttributes(owner)
+
+	local comet = makeComet(expected)
+	comet:SetAttribute("StolenFrom", owner.UserId)
+	if not attachToPlayer(thief, comet) then
+		-- Thief died mid-steal: put it back
+		table.insert(profile.Data.Comets, expected)
+		renderPlot(owner)
+		refreshAttributes(owner)
+		comet:Destroy()
+		return
+	end
+
+	Notify:FireClient(owner, ("%s stole your %s comet! Bonk them before they get home!"):format(thief.DisplayName, expected), "Bad")
+	Fx:FireClient(owner, "Alarm")
+	Notify:FireClient(thief, "Run! Get it home before they bonk you!", "Good")
+end
+
+function renderPlot(player: Player)
+	local plot = playerPlot[player]
+	local profile = PlayerData.Get(player)
+	if not plot or not profile then
+		return
+	end
+	local data = profile.Data
+
+	plot.Visuals:ClearAllChildren()
+
+	for i, pad in plot.Pads do
+		local unlocked = i <= data.Pads
+		pad.Transparency = unlocked and 0 or 0.6
+		local lock = pad:FindFirstChild("LockLabel", true)
+		if lock then
+			(lock :: TextLabel).Visible = not unlocked
+		end
+
+		local rarityName = data.Comets[i]
+		if rarityName then
+			local comet = makeComet(rarityName)
+			comet.CFrame = CFrame.new(pad.Position + Vector3.new(0, 3, 0))
+			comet:SetAttribute("State", "Placed")
+			-- Smaller, short-range labels so a full base doesn't stack text over itself
+			local tag = comet:FindFirstChildOfClass("BillboardGui")
+			if tag then
+				tag.Size = UDim2.fromOffset(90, 30)
+				tag.MaxDistance = 35
+				tag.AlwaysOnTop = false
+			end
+			comet.Parent = plot.Visuals
+			TweenService:Create(
+				comet,
+				TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+				{ CFrame = comet.CFrame + Vector3.new(0, 1, 0) }
+			):Play()
+
+			local prompt = addPrompt(comet, "Steal")
+			prompt.HoldDuration = 1.5 -- stealing takes a moment, giving the owner time to react
+			prompt:SetAttribute("OwnerUserId", player.UserId)
+			local padIndex = i
+			prompt.Triggered:Connect(function(thief)
+				trySteal(thief, player, padIndex, rarityName)
+			end)
+		end
+	end
+
+	renderUpgradeVisuals(player)
+end
+
+local function clearPlot(plot)
+	plot.Visuals:ClearAllChildren()
+	if plot.UpgradeVisuals then
+		plot.UpgradeVisuals:ClearAllChildren()
+	end
+	local tel = plot.Model:FindFirstChild("Telescope")
+	if tel then
+		tel.Size = Vector3.new(12, 2.2, 2.2)
+		tel.Color = Color3.fromRGB(60, 60, 80)
+	end
+	plot.Sign.Text = ""
+	plot.Shield.Transparency = 1
+	for _, pad in plot.Pads do
+		pad.Transparency = 0.6
+		local lock = pad:FindFirstChild("LockLabel", true)
+		if lock then
+			(lock :: TextLabel).Visible = true
+		end
+	end
+end
+
+-------------------------------------------------------------------------------
+-- Observatory upgrade visuals (rebuilt whenever a level changes)
+-------------------------------------------------------------------------------
+
+local function vpart(folder: Instance, props): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	for k, v in props do
+		(p :: any)[k] = v
+	end
+	p.Parent = folder
+	return p
+end
+
+local UPRIGHT = CFrame.Angles(0, 0, math.rad(90)) -- turns a cylinder's X axis upright
+
+function renderUpgradeVisuals(player: Player)
+	local plot = playerPlot[player]
+	local profile = PlayerData.Get(player)
+	if not plot or not profile or not plot.UpgradeVisuals then
+		return
+	end
+	local data = profile.Data
+	local folder = plot.UpgradeVisuals
+	folder:ClearAllChildren()
+	local o: CFrame = plot.Origin
+	local accent: Color3 = plot.Color or Color3.fromRGB(120, 200, 255)
+	local metal = Color3.fromRGB(200, 200, 215)
+	local dark = Color3.fromRGB(55, 55, 75)
+
+	-- Telescope: the tube grows and turns gold at level 5+, with a glowing lens ring
+	local t = upLevel(data, "Telescope")
+	local tel = plot.Model:FindFirstChild("Telescope") :: BasePart?
+	if tel then
+		local d = 2.2 + t * 0.18
+		tel.Size = Vector3.new(12 + t * 1.2, d, d)
+		tel.Color = t >= 5 and Color3.fromRGB(255, 200, 60) or Color3.fromRGB(60, 60, 80)
+		if t >= 1 then
+			vpart(folder, {
+				Name = "TelescopeLens",
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(0.4, d + 0.9, d + 0.9),
+				CFrame = tel.CFrame * CFrame.new(tel.Size.X / 2, 0, 0),
+				Color = accent,
+				Material = Enum.Material.Neon,
+			})
+		end
+	end
+
+	-- Refinery: one glass tank of glowing stardust per 2 levels along the back wall
+	local r = upLevel(data, "Refinery")
+	for i = 1, math.ceil(r / 2) do
+		local base = o * CFrame.new(-27 + (i - 1) * 4.6, 0, 27)
+		local full = math.min(2, r - (i - 1) * 2) / 2 -- 0.5 or 1
+		vpart(folder, { Name = "RefineryTank", Shape = Enum.PartType.Cylinder, Size = Vector3.new(8, 4, 4), CFrame = base * CFrame.new(0, 5, 0) * UPRIGHT, Color = Color3.fromRGB(180, 220, 255), Material = Enum.Material.Glass, Transparency = 0.55 })
+		vpart(folder, { Name = "RefineryFluid", Shape = Enum.PartType.Cylinder, Size = Vector3.new(7 * full, 3.3, 3.3), CFrame = base * CFrame.new(0, 1.5 + 3.5 * full, 0) * UPRIGHT, Color = Color3.fromRGB(255, 200, 60), Material = Enum.Material.Neon })
+		vpart(folder, { Name = "RefineryCap", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 4.4, 4.4), CFrame = base * CFrame.new(0, 9.2, 0) * UPRIGHT, Color = metal, Material = Enum.Material.Metal })
+	end
+
+	-- Stardust Vault: a safe that grows taller, with a glowing door ring
+	local v = upLevel(data, "Vault")
+	if v > 0 then
+		local h = 5 + v
+		local base = o * CFrame.new(6, 0, 27)
+		vpart(folder, { Name = "Vault", Size = Vector3.new(8, h, 4), CFrame = base * CFrame.new(0, 1 + h / 2, 0), Color = dark, Material = Enum.Material.DiamondPlate })
+		vpart(folder, { Name = "VaultDoor", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.4, 4.5, 4.5), CFrame = base * CFrame.new(0, 1 + h / 2, -2.1) * CFrame.Angles(0, math.rad(90), 0), Color = Color3.fromRGB(255, 200, 60), Material = Enum.Material.Neon })
+	end
+
+	-- Shield Generator: a pylon in the front-right corner, taller each level
+	local s = upLevel(data, "ShieldGen")
+	if s > 0 then
+		local h = 6 + s * 2
+		local base = o * CFrame.new(26, 0, -26)
+		vpart(folder, { Name = "ShieldPylon", Shape = Enum.PartType.Cylinder, Size = Vector3.new(h, 2, 2), CFrame = base * CFrame.new(0, 1 + h / 2, 0) * UPRIGHT, Color = metal, Material = Enum.Material.Metal })
+		local orb = vpart(folder, { Name = "ShieldOrb", Shape = Enum.PartType.Ball, Size = Vector3.new(3, 3, 3), CFrame = base * CFrame.new(0, 2 + h, 0), Color = Color3.fromRGB(110, 200, 255), Material = Enum.Material.Neon })
+		local light = Instance.new("PointLight")
+		light.Color = orb.Color
+		light.Range = 8 + s * 3
+		light.Brightness = 1 + s * 0.3
+		light.Parent = orb
+	end
+
+	-- Alarm Turret: front-left corner, more red warning lights per level
+	local a = upLevel(data, "Alarm")
+	if a > 0 then
+		local base = o * CFrame.new(-26, 0, -26)
+		vpart(folder, { Name = "TurretBase", Shape = Enum.PartType.Cylinder, Size = Vector3.new(3, 4, 4), CFrame = base * CFrame.new(0, 2.5, 0) * UPRIGHT, Color = dark, Material = Enum.Material.Metal })
+		vpart(folder, { Name = "TurretHead", Size = Vector3.new(3, 2.4, 3), CFrame = base * CFrame.new(0, 5, 0), Color = metal, Material = Enum.Material.Metal })
+		vpart(folder, { Name = "TurretBarrel", Shape = Enum.PartType.Cylinder, Size = Vector3.new(3 + a * 0.4, 0.8, 0.8), CFrame = base * CFrame.new(0, 5.2, -2 - a * 0.2) * CFrame.Angles(0, math.rad(90), 0), Color = dark, Material = Enum.Material.Metal })
+		for i = 1, a do
+			vpart(folder, { Name = "AlarmLight", Shape = Enum.PartType.Ball, Size = Vector3.new(0.7, 0.7, 0.7), CFrame = base * CFrame.new(-1.6 + (i - 1) * 0.8, 6.5, 0), Color = Color3.fromRGB(255, 60, 60), Material = Enum.Material.Neon })
+		end
+	end
+
+	-- Tractor Beam: a dish on top of the dome that grows each level
+	local tr = upLevel(data, "Tractor")
+	local domeTop = o * CFrame.new(25, 24.2, 25)
+	if tr > 0 then
+		vpart(folder, { Name = "DishMast", Shape = Enum.PartType.Cylinder, Size = Vector3.new(3, 0.6, 0.6), CFrame = domeTop * CFrame.new(0, 1.5, 0) * UPRIGHT, Color = metal, Material = Enum.Material.Metal })
+		local dish = 3 + tr * 0.8
+		vpart(folder, { Name = "Dish", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.5, dish, dish), CFrame = domeTop * CFrame.new(0, 3.2, 0) * CFrame.Angles(math.rad(-40), 0, 0) * UPRIGHT, Color = metal, Material = Enum.Material.Metal })
+		vpart(folder, { Name = "DishCore", Shape = Enum.PartType.Ball, Size = Vector3.new(0.9, 0.9, 0.9), CFrame = domeTop * CFrame.new(0, 3.5, -0.4), Color = Color3.fromRGB(120, 255, 200), Material = Enum.Material.Neon })
+	end
+
+	-- Satellite Uplink: satellites hovering above the dome
+	local u = upLevel(data, "Uplink")
+	for i = 1, u do
+		local ang = (i / 3) * math.pi * 2
+		local satCf = domeTop * CFrame.new(math.cos(ang) * 8, 8 + i * 1.5, math.sin(ang) * 8) * CFrame.Angles(0, ang, 0)
+		vpart(folder, { Name = "Satellite", Size = Vector3.new(1.6, 1.6, 2.4), CFrame = satCf, Color = metal, Material = Enum.Material.Metal })
+		vpart(folder, { Name = "SolarPanel", Size = Vector3.new(6, 0.15, 1.8), CFrame = satCf, Color = Color3.fromRGB(50, 90, 200), Material = Enum.Material.Glass })
+		vpart(folder, { Name = "SatLight", Shape = Enum.PartType.Ball, Size = Vector3.new(0.6, 0.6, 0.6), CFrame = satCf * CFrame.new(0, 1, 0), Color = accent, Material = Enum.Material.Neon })
+	end
+end
+
+-- Alarm Turret: warn owners when someone walks onto their base (once per intruder per 15 s)
+local lastIntruderWarn = {} -- ["ownerId:intruderId"] = os.clock()
+local function checkIntruders(owner: Player, profile)
+	if upLevel(profile.Data, "Alarm") <= 0 then
+		return
+	end
+	local plot = playerPlot[owner]
+	if not plot then
+		return
+	end
+	for _, other in Players:GetPlayers() do
+		if other ~= owner then
+			local root = getRoot(other)
+			if root then
+				local rel = plot.Origin:PointToObjectSpace(root.Position)
+				if math.abs(rel.X) < 32 and math.abs(rel.Z) < 32 then
+					local key = owner.UserId .. ":" .. other.UserId
+					if os.clock() - (lastIntruderWarn[key] or 0) > 15 then
+						lastIntruderWarn[key] = os.clock()
+						Notify:FireClient(owner, ("ALARM! %s is on your base!"):format(other.DisplayName), "Bad")
+						Fx:FireClient(owner, "Alarm")
+					end
+				end
+			end
+		end
+	end
+end
+
+-------------------------------------------------------------------------------
+-- Bonker tool
+-------------------------------------------------------------------------------
+
+local function onBonk(player: Player)
+	local t = os.clock()
+	if (bonkReady[player] or 0) > t then
+		return
+	end
+	bonkReady[player] = t + Config.BonkCooldown
+
+	local root = getRoot(player)
+	if not root then
+		return
+	end
+
+	local best, bestDist = nil, Config.BonkRange
+	for _, other in Players:GetPlayers() do
+		if other ~= player then
+			local otherRoot = getRoot(other)
+			if otherRoot then
+				local offset = otherRoot.Position - root.Position
+				local dist = offset.Magnitude
+				local facing = dist > 0 and root.CFrame.LookVector:Dot(offset.Unit) or 1
+				if dist < bestDist and facing > 0.1 then
+					best, bestDist = other, dist
+				end
+			end
+		end
+	end
+
+	if not best then
+		return
+	end
+	local victimRoot = getRoot(best)
+	if not victimRoot then
+		return
+	end
+
+	local dir = (victimRoot.Position - root.Position) * Vector3.new(1, 0, 1)
+	dir = dir.Magnitude > 0 and dir.Unit or root.CFrame.LookVector
+	Knockback:FireClient(best, dir * Config.BonkKnockback + Vector3.new(0, 45, 0))
+	Fx:FireAllClients("Bonk", victimRoot.Position)
+
+	if carrying[best] then
+		dropComet(best)
+		Notify:FireClient(best, ("%s bonked you and you dropped your comet!"):format(player.DisplayName), "Bad")
+		Notify:FireClient(player, "BONK! They dropped it. Grab it!", "Good")
+	end
+end
+
+local function makeBonker(): Tool
+	local tool = Instance.new("Tool")
+	tool.Name = "Bonker"
+	tool.CanBeDropped = false
+	tool.ToolTip = "Bonk comet carriers to make them drop it"
+	tool.GripPos = Vector3.new(0, -1.2, 0)
+
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(0.8, 4, 0.8)
+	handle.Color = Color3.fromRGB(255, 200, 80)
+	handle.Material = Enum.Material.SmoothPlastic
+	handle.CanCollide = false
+	handle.Massless = true
+	handle.Parent = tool
+
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Shape = Enum.PartType.Ball
+	head.Size = Vector3.new(2, 2, 2)
+	head.Color = Color3.fromRGB(255, 120, 200)
+	head.Material = Enum.Material.SmoothPlastic
+	head.CanCollide = false
+	head.Massless = true
+	head.CFrame = handle.CFrame * CFrame.new(0, 2.2, 0)
+	head.Parent = tool
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = handle
+	weld.Part1 = head
+	weld.Parent = head
+
+	return tool
+end
+
+-------------------------------------------------------------------------------
+-- Products
+-------------------------------------------------------------------------------
+
+local productKeyById = {}
+for key, product in Config.Products do
+	if product.Id ~= 0 then
+		productKeyById[product.Id] = key
+	end
+end
+
+local startShower -- forward declaration
+
+local function grantProduct(player: Player, key: string)
+	local profile = PlayerData.Get(player)
+	assert(profile, "no profile")
+	local data = profile.Data
+	local rate = incomeRate(data)
+
+	if key == "StarterPack" then
+		earn(data, 500)
+		storeComet(player, "Rare")
+		data.ShieldUntil = math.max(now(), data.ShieldUntil) + 3600
+		data.StarterPackBought = true
+		renderPlot(player)
+		Notify:FireClient(player, "Starter Pack unlocked! Rare comet, 500 Stardust and a 1-hour shield.", "Good")
+	elseif key == "DoubleOffline" then
+		local pending = data.PendingOffline
+		if pending > 0 then
+			earn(data, pending * 2)
+			data.PendingOffline = 0
+			Notify:FireClient(player, ("Collected %s Stardust (2x)!"):format(Config.FormatNumber(pending * 2)), "Good")
+		else
+			local amount = math.max(300, rate * 600)
+			earn(data, amount)
+			Notify:FireClient(player, ("+%s Stardust!"):format(Config.FormatNumber(amount)), "Good")
+		end
+	elseif key == "Shield24h" then
+		data.ShieldUntil = math.max(now(), data.ShieldUntil) + 86400
+		Notify:FireClient(player, "Your base is shielded for 24 hours!", "Good")
+	elseif Config.SpeedBoosts[key] then
+		local amount = Config.SpeedBoosts[key]
+		if data.SpeedBoostUntil > now() then
+			amount = math.max(amount, data.SpeedBoostAmount)
+		end
+		data.SpeedBoostAmount = amount
+		data.SpeedBoostUntil = math.max(now(), data.SpeedBoostUntil) + Config.SpeedBoostSeconds
+		applySpeed(player)
+		Notify:FireClient(player, ("+%d speed for 15 minutes!"):format(Config.SpeedBoosts[key]), "Good")
+	elseif Config.StardustPacks[key] then
+		local pack = Config.StardustPacks[key]
+		local amount = math.max(pack.Min, rate * pack.Seconds)
+		earn(data, amount)
+		Notify:FireClient(player, ("+%s Stardust!"):format(Config.FormatNumber(amount)), "Good")
+	elseif key == "LuckyShower" then
+		startShower(player.DisplayName)
+	else
+		error("unknown product " .. key)
+	end
+
+	Fx:FireClient(player, "Purchase")
+	refreshAttributes(player)
+end
+
+MarketplaceService.ProcessReceipt = function(info)
+	local player = Players:GetPlayerByUserId(info.PlayerId)
+	if not player then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	local profile = PlayerData.Get(player)
+	if not profile then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	if profile.Data.Receipts[info.PurchaseId] then
+		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
+	local key = productKeyById[info.ProductId]
+	if not key then
+		warn("[GameServer] Unknown product id", info.ProductId)
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+
+	local ok, err = pcall(grantProduct, player, key)
+	if not ok then
+		warn("[GameServer] Failed to grant", key, err)
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	profile.Data.Receipts[info.PurchaseId] = now()
+	PlayerData.Save(player)
+	return Enum.ProductPurchaseDecision.PurchaseGranted
+end
+
+-------------------------------------------------------------------------------
+-- Client requests
+-------------------------------------------------------------------------------
+
+local function tryBuy(player: Player, cost: number): boolean
+	local profile = PlayerData.Get(player)
+	if not profile then
+		return false
+	end
+	if profile.Data.Stardust < cost then
+		Notify:FireClient(player, "Not enough Stardust!", "NotEnough")
+		return false
+	end
+	profile.Data.Stardust -= cost
+	return true
+end
+
+Request.OnServerEvent:Connect(function(player: Player, action: unknown, arg: unknown)
+	local profile = PlayerData.Get(player)
+	if not profile or type(action) ~= "string" then
+		return
+	end
+	local data = profile.Data
+
+	if action == "Ready" then
+		if data.PendingOffline > 0 then
+			OfflinePopup:FireClient(player, data.PendingOffline)
+		end
+	elseif action == "CollectOffline" then
+		if data.PendingOffline > 0 then
+			local amount = data.PendingOffline
+			data.PendingOffline = 0
+			addStardust(player, amount)
+			Notify:FireClient(player, ("Collected %s Stardust!"):format(Config.FormatNumber(amount)), "Good")
+		end
+	elseif action == "BuySpeed" then
+		if data.SpeedLevel >= Config.MaxSpeedLevel then
+			Notify:FireClient(player, "Speed is maxed out!")
+		elseif tryBuy(player, Config.SpeedCost(data.SpeedLevel)) then
+			data.SpeedLevel += 1
+			applySpeed(player)
+			Fx:FireClient(player, "Upgrade")
+			Notify:FireClient(player, ("Speed upgraded to level %d!"):format(data.SpeedLevel), "Good")
+		end
+	elseif action == "BuyPad" then
+		if data.Pads >= Config.MaxPads then
+			Notify:FireClient(player, "All pads unlocked!")
+		elseif tryBuy(player, Config.PadCost(data.Pads)) then
+			data.Pads += 1
+			renderPlot(player)
+			Fx:FireClient(player, "Upgrade")
+			Notify:FireClient(player, "New comet pad unlocked!", "Good")
+		end
+	elseif action == "Shield" then
+		local t = now()
+		if (freeShieldReady[player] or 0) > t then
+			Notify:FireClient(player, "Shield is recharging.")
+		else
+			local duration = shieldDuration(data)
+			freeShieldUntil[player] = t + duration
+			freeShieldReady[player] = t + duration + shieldCooldown(data)
+			Notify:FireClient(player, ("Shield up for %d seconds!"):format(duration), "Good")
+		end
+	elseif action == "BuyUpgrade" then
+		local def = type(arg) == "string" and Config.GetUpgrade(arg) or nil
+		if def then
+			data.Upgrades = data.Upgrades or {}
+			local level = data.Upgrades[def.Key] or 0
+			if level >= def.Max then
+				Notify:FireClient(player, def.Name .. " is maxed out!")
+			elseif tryBuy(player, Config.UpgradeCost(def, level)) then
+				data.Upgrades[def.Key] = level + 1
+				renderUpgradeVisuals(player)
+				applySpeed(player)
+				Fx:FireClient(player, "Upgrade")
+				Notify:FireClient(player, ("%s upgraded to level %d!"):format(def.Name, level + 1), "Good")
+			end
+		end
+	elseif action == "TutorialDone" then
+		data.TutorialDone = true
+	end
+
+	refreshAttributes(player)
+end)
+
+-------------------------------------------------------------------------------
+-- Players
+-------------------------------------------------------------------------------
+
+local function assignPlot(player: Player)
+	for index = 1, #Map.Plots do
+		if not plotOwners[index] then
+			plotOwners[index] = player
+			local plot = Map.Plots[index]
+			playerPlot[player] = plot
+			plot.Sign.Text = player.DisplayName .. "'s Observatory" -- the income loop adds the +X/s
+			return plot
+		end
+	end
+	return nil
+end
+
+local function onCharacterAdded(player: Player, character: Model)
+	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
+	character:WaitForChild("HumanoidRootPart")
+
+	local plot = playerPlot[player]
+	if plot then
+		task.defer(function()
+			if character.Parent then
+				character:PivotTo(plot.Spawn)
+			end
+		end)
+	end
+
+	local backpack = player:WaitForChild("Backpack")
+	local bonker = makeBonker()
+	bonker.Activated:Connect(function()
+		onBonk(player)
+	end)
+	bonker.Parent = backpack
+
+	humanoid.Died:Connect(function()
+		dropComet(player)
+	end)
+	applySpeed(player)
+end
+
+local function onPlayerAdded(player: Player)
+	local profile = PlayerData.Load(player)
+	if not player.Parent then
+		PlayerData.Release(player)
+		return
+	end
+	local data = profile.Data
+
+	-- Offline earnings
+	if data.LastOnline > 0 then
+		-- Stardust Vault: +4h cap and +5% offline rate per level
+		local vault = upLevel(data, "Vault")
+		local away = math.clamp(now() - data.LastOnline, 0, Config.OfflineCapSeconds + vault * 4 * 3600)
+		local earned = math.floor(incomeRate(data) * away * (Config.OfflineRate + 0.05 * vault))
+		if earned > 0 then
+			data.PendingOffline += earned
+		end
+	end
+
+	-- Keep the camera close enough to read the action (set per player, not in game settings)
+	player.CameraMaxZoomDistance = 60
+
+	local leaderstats = Instance.new("Folder")
+	leaderstats.Name = "leaderstats"
+	local stardust = Instance.new("NumberValue")
+	stardust.Name = "Stardust"
+	stardust.Parent = leaderstats
+	leaderstats.Parent = player
+
+	local plot = assignPlot(player)
+	if not plot then
+		warn("[GameServer] No free plot for", player.Name, "- raise Config.PlotCount or set the server size to", Config.PlotCount)
+	end
+
+	refreshAttributes(player)
+	renderPlot(player)
+
+	player.CharacterAdded:Connect(function(character)
+		onCharacterAdded(player, character)
+	end)
+	if player.Character then
+		onCharacterAdded(player, player.Character)
+	end
+end
+
+local function onPlayerRemoving(player: Player)
+	dropComet(player)
+
+	local plot = playerPlot[player]
+	if plot then
+		plotOwners[plot.Index] = nil
+		clearPlot(plot)
+	end
+	playerPlot[player] = nil
+	bonkReady[player] = nil
+	freeShieldUntil[player] = nil
+	freeShieldReady[player] = nil
+
+	PlayerData.Release(player)
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+Players.PlayerRemoving:Connect(onPlayerRemoving)
+for _, player in Players:GetPlayers() do
+	task.spawn(onPlayerAdded, player)
+end
+
+game:BindToClose(function()
+	for _, player in Players:GetPlayers() do
+		task.spawn(PlayerData.Save, player)
+	end
+	task.wait(3)
+end)
+
+-------------------------------------------------------------------------------
+-- Loops
+-------------------------------------------------------------------------------
+
+function startShower(byName: string?)
+	if byName then
+		notifyAll(("%s started a LUCKY METEOR SHOWER!"):format(byName), "Big")
+	else
+		notifyAll("METEOR SHOWER! Better odds for rare comets!", "Big")
+	end
+	Fx:FireAllClients("Shower")
+	for i = 1, Config.ShowerCount do
+		task.delay(i * 0.5, spawnComet, Config.ShowerLuck, true)
+	end
+end
+
+-- Single drops
+task.spawn(function()
+	for _ = 1, 3 do
+		spawnComet(1)
+	end
+	while true do
+		task.wait(Config.DropInterval)
+		spawnComet(1)
+	end
+end)
+
+-- Meteor showers on a timer (the "restock" players come back for)
+task.spawn(function()
+	while true do
+		Workspace:SetAttribute("NextShowerAt", now() + Config.ShowerInterval)
+		task.wait(Config.ShowerInterval)
+		startShower(nil)
+	end
+end)
+
+-- Income, shields, speed boost expiry
+task.spawn(function()
+	while true do
+		task.wait(1)
+		for player, profile in PlayerData.All() do
+			if player.Parent and playerPlot[player] then
+				earn(profile.Data, incomeRate(profile.Data))
+				applySpeed(player)
+				refreshAttributes(player)
+				playerPlot[player].Shield.Transparency = isShielded(player) and 0.4 or 1
+				-- One compact income line per base instead of a label per comet
+				playerPlot[player].Sign.Text = ("%s's Observatory  Lv %d  +%s/s"):format(
+					player.DisplayName,
+					observatoryLevel(profile.Data),
+					Config.FormatNumber(incomeRate(profile.Data))
+				)
+				checkIntruders(player, profile)
+			end
+		end
+	end
+end)
+
+-- Deposits: carriers who reach their own drop zone
+task.spawn(function()
+	while true do
+		task.wait(0.15)
+		for player, comet in carrying do
+			local plot = playerPlot[player]
+			local root = getRoot(player)
+			if not comet.Parent then
+				carrying[player] = nil
+			elseif plot and root then
+				local offset = (root.Position - plot.Deposit.Position) * Vector3.new(1, 0, 1)
+				if offset.Magnitude < 8 then
+					deposit(player)
+				end
+			end
+		end
+	end
+end)
+
+-- Autosave
+task.spawn(function()
+	while true do
+		task.wait(120)
+		for player in PlayerData.All() do
+			task.spawn(PlayerData.Save, player)
+		end
+	end
+end)

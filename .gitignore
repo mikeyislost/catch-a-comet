@@ -1,0 +1,22 @@
+# Roblox place files (the place lives in Roblox / Team Create)
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+*.rbxm
+*.rbxmx
+
+# Blender sources and exports live in D:\Roblox games\CatchAComet_Art, not here
+*.blend
+*.blend1
+Exports/
+
+# Secrets: never commit keys or tokens
+secrets/
+.env
+*.env
+
+# OS / editor junk
+Thumbs.db
+.DS_Store
+.vscode/

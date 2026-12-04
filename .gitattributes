@@ -1,0 +1,4 @@
+# Keep scripts byte-identical with Roblox Studio (LF line endings)
+* text=auto eol=lf
+*.png binary
+*.jpg binary
