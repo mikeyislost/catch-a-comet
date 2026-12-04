@@ -407,6 +407,51 @@ local function addPrompt(comet: Part, actionText: string): ProximityPrompt
 	return prompt
 end
 
+-- Observatory dome meshes (Eli's CAC_Dome_T1..T3 in ServerStorage.DomeMeshes) swap tiers
+-- as Observatory Level rises. Each is ~1-4k triangles, so no High Detail fallback needed.
+local DOME_TEMPLATES = game:GetService("ServerStorage"):FindFirstChild("DomeMeshes")
+local DOME_TIER_LEVELS = { 0, 10, 25 } -- Observatory Level needed for tier 1, 2, 3
+
+local function domeTierFor(level: number): number
+	local tier = 1
+	for i, need in DOME_TIER_LEVELS do
+		if level >= need then
+			tier = i
+		end
+	end
+	return tier
+end
+
+-- Replaces the plot's "Dome" part with the tier's mesh (keeps its current colour/material)
+local function setDomeTier(plot, tier: number): boolean
+	local template = DOME_TEMPLATES and DOME_TEMPLATES:FindFirstChild("T" .. tier) :: BasePart?
+	local current = plot.Model:FindFirstChild("Dome") :: BasePart?
+	if not template or (current and current:GetAttribute("Tier") == tier) then
+		return false
+	end
+	local dome = template:Clone()
+	dome.Name = "Dome"
+	dome:SetAttribute("Tier", tier)
+	dome:SetAttribute("Height", template.Size.Y)
+	-- base sits on top of the tower (top at y = 18), opening faces the crater (-Z)
+	dome.CFrame = plot.Origin * CFrame.new(25, 18 + template.Size.Y / 2, 25)
+	if current then
+		dome.Color = current.Color
+		dome.Material = current.Material
+		dome.Transparency = current.Transparency
+		current:Destroy()
+	else
+		dome.Color = Color3.fromRGB(235, 235, 245)
+		dome.Material = Enum.Material.Metal
+	end
+	dome.Parent = plot.Model
+	return true
+end
+
+for _, plot in Map.Plots do
+	setDomeTier(plot, 1)
+end
+
 -- Forward declarations
 local pickUp
 local renderPlot
@@ -832,6 +877,7 @@ function renderPlot(player: Player)
 end
 
 local function clearPlot(plot)
+	setDomeTier(plot, 1)
 	resetCosmetics(plot)
 	refreshBaseExtras(nil, plot)
 	plot.Visuals:ClearAllChildren()
@@ -900,6 +946,21 @@ function renderUpgradeVisuals(player: Player, animateKey: string?)
 	local metal = Color3.fromRGB(200, 200, 215)
 	local dark = Color3.fromRGB(55, 55, 75)
 
+	-- Dome tier follows Observatory Level (T1 Lv 0-9, T2 Lv 10-24, T3 Lv 25+)
+	local oldDome = plot.Model:FindFirstChild("Dome")
+	local oldTier = oldDome and oldDome:GetAttribute("Tier") or 1
+	local tier = domeTierFor(observatoryLevel(data))
+	if setDomeTier(plot, tier) and tier > oldTier then
+		local newDome = plot.Model:FindFirstChild("Dome") :: BasePart?
+		if newDome then
+			local target = newDome.Size
+			newDome.Size = target * 0.05
+			TweenService:Create(newDome, TweenInfo.new(0.8, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = target }):Play()
+			Fx:FireAllClients("Build", newDome.Position, accent)
+			Notify:FireClient(player, ("Your observatory dome upgraded to tier %d!"):format(tier), "Good")
+		end
+	end
+
 	-- Telescope: the tube grows and turns gold at level 5+, with a glowing lens ring
 	local t = upLevel(data, "Telescope")
 	local tel = plot.Model:FindFirstChild("Telescope") :: BasePart?
@@ -966,7 +1027,8 @@ function renderUpgradeVisuals(player: Player, animateKey: string?)
 
 	-- Tractor Beam: a dish on top of the dome that grows each level
 	local tr = upLevel(data, "Tractor")
-	local domeTop = o * CFrame.new(25, 24.2, 25)
+	local domeNow = plot.Model:FindFirstChild("Dome")
+	local domeTop = o * CFrame.new(25, 18 + (domeNow and domeNow:GetAttribute("Height") or 6.2), 25)
 	if tr > 0 then
 		vpart(folder, { Name = "DishMast", Shape = Enum.PartType.Cylinder, Size = Vector3.new(3, 0.6, 0.6), CFrame = domeTop * CFrame.new(0, 1.5, 0) * UPRIGHT, Color = metal, Material = Enum.Material.Metal })
 		local dish = 3 + tr * 0.8
