@@ -51,8 +51,11 @@ Config.Audio = {
 		{ Id = "rbxassetid://99068200167235", Name = "Energy", Artist = "Elektronomia", Icon = "rbxassetid://116844493359608" },
 		{ Id = "rbxassetid://71286053398008", Name = "Entropy", Artist = "Distrion", Icon = "rbxassetid://82509588293660" },
 		{ Id = "rbxassetid://139019292331925", Name = "Fall To Light", Artist = "Laszlo", Icon = "rbxassetid://91531364895694" },
+		{ Id = "rbxassetid://105399334121832", Name = "Fearless", Artist = "Lost Sky", Icon = "rbxassetid://129052734243499" }, -- approved on appeal
+		{ Id = "rbxassetid://120328274827277", Name = "Fearless Pt. II", Artist = "Lost Sky" }, -- approved on appeal
 		{ Id = "rbxassetid://87816159849113", Name = "Flares", Artist = "NIVIRO", Icon = "rbxassetid://116917865444556" },
 		{ Id = "rbxassetid://117024707857187", Name = "Flashback", Artist = "Elektronomia", Icon = "rbxassetid://105119541853984" },
+		{ Id = "rbxassetid://98757126031576", Name = "Gravity", Artist = "Diamond Eyes" }, -- approved on appeal
 		{ Id = "rbxassetid://79789417558616", Name = "Hello", Artist = "OMFG", Icon = "rbxassetid://136281050078627" },
 		{ Id = "rbxassetid://114476974533004", Name = "Hope (Original Mix)", Artist = "Tobu", Icon = "rbxassetid://115784360220245" },
 		{ Id = "rbxassetid://109661043829935", Name = "Infectious (Original Mix)", Artist = "Tobu", Icon = "rbxassetid://81371820372012" },
