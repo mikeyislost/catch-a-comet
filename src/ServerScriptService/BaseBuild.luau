@@ -617,7 +617,16 @@ local TELESCOPE = {
 		return { PC("GreatLens", Vector3.new(0.4, 4.6, 4.6), DOME_TUBE * CFrame.new(15.2, 0, 0), { Color = "Glass", Material = Enum.Material.Glass, Transparency = 0.2, Shape = CYL }) }
 	end,
 	function()
-		return { Cyl("DomeTrim", 0.6, 41, RC.X, R, RC.Z, { Color = "Accent" }) }
+		-- an accent band on top of the dome collar: 24 segments, not a solid disc, so it doesn't
+		-- cover the stair opening and lift pad inside the dome (mikey, 2026-12-05)
+		local list = {}
+		for i = 0, 23 do
+			local a = math.rad(i * 15)
+			local h = 0.6 + (i % 2) * 0.02
+			local cf = CFrame.new(RC.X + math.cos(a) * 20.25, R + 1.52 + h / 2, RC.Z + math.sin(a) * 20.25) * CFrame.Angles(0, -a, 0)
+			table.insert(list, PC("DomeTrim", Vector3.new(1.7, h, 5.5), cf, { Color = "Accent" }))
+		end
+		return list
 	end,
 }
 local function telescope(lv: number)
