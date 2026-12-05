@@ -893,7 +893,7 @@ shield(4)
 vault(4)
 -- Research Lab (Phase 4): the ground floor under the Planetarium, walled in. The pods fill
 -- in (GameServer lights LabPod1..N) as research is done; the terminal opens the Lab menu.
-build("Lab", "Research Lab", 16000, function()
+build("Lab", "Research Lab", 118400, function()
 	local list = concat(
 		-- 0.1 in from the Planetarium columns' faces, so they don't z-fight
 		-- entered from the hall's NW door through a short corridor (mikey, 2026-12-05: from
@@ -921,7 +921,7 @@ build("Lab", "Research Lab", 16000, function()
 end, function()
 	return scaffold(-49, 48, 42, 40, G, 22)
 end)
-build("B10", "Control Room and Dish Tower", 20000, function()
+build("B10", "Control Room and Dish Tower", 390600, function()
 	local list = concat(
 		-- entered from the hall's NE door through a short corridor (mikey, 2026-12-05), like the Lab
 		Wall("ControlWall", 28, 26.5, 66, 26.5, G, U),
@@ -960,7 +960,7 @@ local function domeCollar()
 	end
 	return list
 end
-build("B11", "Dome and Telescope", 27200, function()
+build("B11", "Dome and Telescope", 2295000, function()
 	return concat(domeCollar(), {
 		Cyl("GreatPier", 6, 6, RC.X, R, RC.Z, { Color = "Dark", Collide = true }),
 		P("GreatMount", Vector3.new(6, 4, 3), RC.X, R + 8, RC.Z, { Color = "Metal" }),

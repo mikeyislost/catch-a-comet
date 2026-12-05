@@ -75,9 +75,22 @@ Config.BaseWalkSpeed = 16
 Config.SpeedPerLevel = 2
 Config.MaxSpeedLevel = 10
 
+-- Progression v3 prices (mikey: "go v3 prices", 2026-12-05) for the steps that need rebirths,
+-- keyed by step id. From tools/progression_v3_sim.py: income when you reach the step x 2-5 min.
+Config.StepPrices = {
+	-- Rebirth 1
+	Pad9 = 822000, Speed7 = 735400, Telescope6 = 297300, Refinery5 = 171100, Tractor4 = 360400, Alarm4 = 479700, Vault5 = 526100,
+	-- Rebirth 2
+	Pad10 = 4224000, Speed8 = 3270900, Telescope7 = 2094900, Refinery6 = 1449600, Uplink3 = 800000, Shield5 = 1961100, Alarm5 = 2742900,
+	-- Rebirth 3
+	Pad11 = 21141000, Speed9 = 13464000, Telescope8 = 11475000, Refinery7 = 8268000, Refinery8 = 16256300, Tractor5 = 9639000,
+	-- Rebirth 4
+	Pad12 = 71979600, Speed10 = 44220600, Telescope9 = 35626500, Telescope10 = 88942800, Refinery9 = 55792800, Refinery10 = 107445000,
+}
+
 function Config.SpeedCost(level: number): number
 	-- cost of going from `level` to `level + 1`
-	return math.floor(100 * 2.2 ^ level)
+	return Config.StepPrices["Speed" .. (level + 1)] or math.floor(100 * 2.2 ^ level)
 end
 
 local BOOTSTRAP_PAD_COST = { 100, 200 } -- Pad2, Pad3
@@ -86,6 +99,10 @@ local LATE_PAD_COST = { [9] = 109600, [10] = 142100, [11] = 159100 } -- Pad10, P
 
 function Config.PadCost(currentPads: number): number
 	-- cost of buying pad number currentPads + 1 (Pad4 = 250, then x3 each)
+	local v3 = Config.StepPrices["Pad" .. (currentPads + 1)]
+	if v3 then
+		return v3
+	end
 	if BOOTSTRAP_PAD_COST[currentPads] then
 		return BOOTSTRAP_PAD_COST[currentPads]
 	end
@@ -122,7 +139,8 @@ function Config.GetUpgrade(key: string)
 end
 
 function Config.UpgradeCost(def, level: number): number
-	return def.Costs and def.Costs[level + 1] or math.floor(def.Base * def.Growth ^ level)
+	local v3 = Config.StepPrices[(def.Key == "ShieldGen" and "Shield" or def.Key) .. (level + 1)]
+	return v3 or def.Costs and def.Costs[level + 1] or math.floor(def.Base * def.Growth ^ level)
 end
 
 -- Customization ---------------------------------------------------------------
@@ -231,8 +249,7 @@ Config.ReplaceSellSeconds = 30
 
 -- Rebirth: reset Stardust, pads and upgrades. The reward is Star Cores for the
 -- Rebirth Shop (Config.Perks); there is no flat income bonus any more.
-Config.RebirthBaseCost = 500000   -- Stardust needed for the first rebirth (GUESS)
-Config.RebirthCostGrowth = 3      -- each rebirth costs 3x the last
+Config.RebirthCostGrowth = 3      -- past the Config.RebirthCosts list, each rebirth costs 3x the last
 Config.RebirthMinObsLevel = 20    -- the base must be built out first...
 Config.RebirthMinPads = 8         -- ...and have at least this many pads
 
@@ -261,8 +278,12 @@ function Config.StarCoresFor(rebirthNumber: number): number
 	return 3 + rebirthNumber
 end
 
+-- Progression v3: rebirth N costs N+4 minutes of end-of-run income (rebirths 1-6); past that, x3 each.
+Config.RebirthCosts = { 139000, 1712000, 9072000, 44064000, 227070000, 497100000 }
+
 function Config.RebirthCost(rebirths: number): number
-	return math.floor(Config.RebirthBaseCost * Config.RebirthCostGrowth ^ rebirths)
+	local list = Config.RebirthCosts
+	return list[rebirths + 1] or math.floor(list[#list] * Config.RebirthCostGrowth ^ (rebirths + 1 - #list))
 end
 
 -- Research Lab (Phase 4): a room built mid-run. Research spends Stardust + Research Points
@@ -382,7 +403,8 @@ function Config.GetRarity(name: string)
 end
 
 -- How many rarity tiers a player has unlocked: 6 to start, +1 per rebirth and +1 per
--- Research Lab rarity tier, up to the top of the ladder.
+-- Research Lab rarity tier (research stacks on top of rebirths and is kept through them),
+-- up to the top of the ladder.
 function Config.UnlockedTiers(rebirths: number?, researchTiers: number?): number
 	return math.min(#Config.Rarities, Config.BaseTiers + (rebirths or 0) + (researchTiers or 0))
 end
