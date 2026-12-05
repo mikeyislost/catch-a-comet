@@ -54,27 +54,33 @@ function Config.SpeedCost(level: number): number
 end
 
 local BOOTSTRAP_PAD_COST = { 100, 200 } -- Pad2, Pad3
+-- Phase 4 pacing (economy sim, 2026-12-05): flatten the last three pads (were 182K / 547K / 1.64M)
+local LATE_PAD_COST = { [9] = 109600, [10] = 142100, [11] = 159100 } -- Pad10, Pad11, Pad12
 
 function Config.PadCost(currentPads: number): number
 	-- cost of buying pad number currentPads + 1 (Pad4 = 250, then x3 each)
 	if BOOTSTRAP_PAD_COST[currentPads] then
 		return BOOTSTRAP_PAD_COST[currentPads]
 	end
+	if LATE_PAD_COST[currentPads] then
+		return LATE_PAD_COST[currentPads]
+	end
 	return math.floor(250 * 3 ^ (currentPads - 3))
 end
 
 -- Observatory upgrades -------------------------------------------------------
 -- Each one is a Stardust sink with a visible piece on the player's base.
--- Cost of going from `level` to `level + 1` = floor(Base * Growth ^ level).
+-- Cost of going from `level` to `level + 1` = floor(Base * Growth ^ level),
+-- unless Costs[level + 1] sets it (Phase 4 pacing fixes from the economy sim, 2026-12-05).
 
 Config.Upgrades = {
 	{ Key = "Telescope", Name = "Telescope", Max = 10, Base = 400, Growth = 1.9, Desc = "+3% chance per level to upgrade a comet's rarity when you grab it" },
-	{ Key = "Refinery", Name = "Stardust Refinery", Max = 10, Base = 600, Growth = 2.0, Desc = "+10% income per level" },
+	{ Key = "Refinery", Name = "Stardust Refinery", Max = 10, Base = 600, Growth = 2.0, Costs = { [9] = 120400, [10] = 183200 }, Desc = "+10% income per level" },
 	{ Key = "Tractor", Name = "Tractor Beam", Max = 5, Base = 500, Growth = 2.4, Desc = "Carry comets faster: +5% carry speed per level" },
 	{ Key = "ShieldGen", Name = "Shield Generator", Max = 5, Base = 800, Growth = 2.5, Desc = "Free shield lasts +10s and recharges 15s faster per level" },
 	{ Key = "Alarm", Name = "Alarm Turret", Max = 5, Base = 700, Growth = 2.5, Desc = "Intruders on your base move 8% slower per level, and you get warned" },
-	{ Key = "Vault", Name = "Stardust Vault", Max = 5, Base = 1000, Growth = 2.6, Desc = "+4h offline cap and +5% offline earnings per level" },
-	{ Key = "Uplink", Name = "Satellite Uplink", Max = 3, Base = 2500, Growth = 4, Desc = "Pings you where rare comets will land (Legendary+, then Epic+, then Rare+)" },
+	{ Key = "Vault", Name = "Stardust Vault", Max = 5, Base = 1000, Growth = 2.6, Costs = { [5] = 38100 }, Desc = "+4h offline cap and +5% offline earnings per level" },
+	{ Key = "Uplink", Name = "Satellite Uplink", Max = 3, Base = 2500, Growth = 4, Costs = { 2000, 7100, 26600 }, Desc = "Pings you where rare comets will land (Legendary+, then Epic+, then Rare+)" },
 }
 
 function Config.GetUpgrade(key: string)
@@ -87,7 +93,7 @@ function Config.GetUpgrade(key: string)
 end
 
 function Config.UpgradeCost(def, level: number): number
-	return math.floor(def.Base * def.Growth ^ level)
+	return def.Costs and def.Costs[level + 1] or math.floor(def.Base * def.Growth ^ level)
 end
 
 -- Customization ---------------------------------------------------------------

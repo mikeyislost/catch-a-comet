@@ -662,7 +662,7 @@ end, function()
 end)
 pad(2)
 speed(1)
-build("B2", "Intake Frame", 650, function()
+build("B2", "Intake Frame", 580, function()
 	local list = {
 		Box("ApronFloor", -32, 32, -68, -48, G, G + 0.04, { Color = "Path", Material = Enum.Material.Concrete, Collide = false }),
 		Box("ApronCurb", -32.6, -32, -68, -48, G, G + 0.8, { Color = "Steel" }),
@@ -686,7 +686,7 @@ refinery(1)
 pad(3)
 speed(2)
 tractor(1)
-build("B3", "Foyer Shell", 1500, function()
+build("B3", "Foyer Shell", 850, function()
 	return concat(
 		Wall("FoyerFront", -15, -27.5, 15, -27.5, G, G + 20, { 0, 8, 12 }),
 		Wall("FoyerSide", -14.5, -28, -14.5, -19, G, G + 20),
@@ -709,7 +709,7 @@ vault(1)
 shield(1)
 alarm(1)
 telescope(2)
-build("B4", "Rotunda Shell", 2500, function()
+build("B4", "Rotunda Shell", 1200, function()
 	local list = {}
 	for _, dir in FACE_ORDER do
 		local door = (dir == "S" or dir == "E" or dir == "W") and { 8, 12 } or nil
@@ -732,7 +732,7 @@ pad(4)
 speed(3)
 refinery(2)
 uplink(1)
-build("B5", "Stair and Gallery", 6000, function()
+build("B5", "Stair and Gallery", 2400, function()
 	return concat(stairCore(), rotundaFloor("GalleryFloor", U))
 end, function()
 	return scaffold(14, 7, 14, 14, G, 44)
@@ -741,7 +741,7 @@ vault(2)
 shield(2)
 telescope(3)
 tractor(2)
-build("B6", "Upper Floor Structure", 12000, function()
+build("B6", "Upper Floor Structure", 3800, function()
 	local list = {}
 	for _, dir in FACE_ORDER do
 		local opts = dir == "S" and { Color = "Glass", Material = Enum.Material.Glass, Transparency = 0.35 } or nil
@@ -758,7 +758,7 @@ pad(5)
 speed(4)
 refinery(3)
 alarm(2)
-build("B7", "Refinery Wing", 25000, function()
+build("B7", "Refinery Wing", 5800, function()
 	return concat(wing("Refinery", 1), {
 		P("RefineryPipe", Vector3.new(20, 0.8, 0.8), 52, G + 10, 15, { Color = "Steel", HD = true }),
 		P("RefineryPipe", Vector3.new(16, 0.8, 0.8), 56, G + 10, -13, { Color = "Steel", HD = true }),
@@ -770,7 +770,7 @@ vault(3)
 uplink(2)
 telescope(4)
 shield(3)
-build("B8", "Vault Wing", 35000, function()
+build("B8", "Vault Wing", 8900, function()
 	return concat(wing("Vault", -1), {
 		P("VaultHeavyDoor", Vector3.new(0.8, 10, 10), -38.2, G + 5.5, -2, { Color = "Metal", Shape = CYL, Collide = true }),
 	})
@@ -781,7 +781,7 @@ pad(6)
 speed(5)
 refinery(4)
 tractor(3)
-build("B9", "Upper Planetarium", 50000, function()
+build("B9", "Upper Planetarium", 14000, function()
 	local list = concat(
 		Wall("PlanetariumWall", -70, 28.5, -28, 28.5, U, U + 20),
 		Wall("PlanetariumWall", -70, 67.5, -28, 67.5, U, U + 20),
@@ -806,7 +806,7 @@ telescope(5)
 alarm(3)
 shield(4)
 vault(4)
-build("B10", "Control Room and Dish Tower", 80000, function()
+build("B10", "Control Room and Dish Tower", 20000, function()
 	local list = concat(
 		Wall("ControlWall", 28, 26.5, 66, 26.5, G, U, { 34 - 47, 8, 12 }), -- door at x = 34
 		Wall("ControlWall", 28, 63.5, 66, 63.5, G, U),
@@ -830,7 +830,7 @@ pad(7)
 speed(6)
 refinery(5)
 uplink(3)
-build("B11", "Dome and Telescope", 150000, function()
+build("B11", "Dome and Telescope", 27200, function()
 	return {
 		Cyl("DomeCollar", 1.5, 42, RC.X, R, RC.Z, { Color = "Steel", Material = Enum.Material.Metal }),
 		Cyl("GreatPier", 6, 6, RC.X, R, RC.Z, { Color = "Dark", Collide = true }),
