@@ -37,7 +37,7 @@ Config.BonkKnockback = 70
 -- Bases ---------------------------------------------------------------------
 
 Config.PlotCount = 10             -- one plot per player; set Server Size to match
-Config.StartPads = 3
+Config.StartPads = 1               -- the expanding base starts with one pad (Pad2/Pad3 are cheap)
 Config.MaxPads = 12
 Config.FreeShieldDuration = 30    -- the free shield lasts 30 s...
 Config.FreeShieldCooldown = 120   -- ...and recharges every 2 minutes
@@ -53,8 +53,14 @@ function Config.SpeedCost(level: number): number
 	return math.floor(100 * 2.2 ^ level)
 end
 
+local BOOTSTRAP_PAD_COST = { 100, 200 } -- Pad2, Pad3
+
 function Config.PadCost(currentPads: number): number
-	return math.floor(250 * 3 ^ (currentPads - Config.StartPads))
+	-- cost of buying pad number currentPads + 1 (Pad4 = 250, then x3 each)
+	if BOOTSTRAP_PAD_COST[currentPads] then
+		return BOOTSTRAP_PAD_COST[currentPads]
+	end
+	return math.floor(250 * 3 ^ (currentPads - 3))
 end
 
 -- Observatory upgrades -------------------------------------------------------

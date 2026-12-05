@@ -1102,6 +1102,43 @@ for _, d in plotsFolder:GetDescendants() do
 	hideOwnPrompt(d)
 end
 
+-- Tycoon button labels: only the nearest buy button within 18 studs shows its name
+-- label (the rest just show the price on their top face), so labels never stack up.
+local LABEL_RANGE = 18
+local buyButtons: { BasePart } = {}
+local function trackButton(inst: Instance)
+	if inst:IsA("BasePart") and inst:GetAttribute("BuyButton") then
+		table.insert(buyButtons, inst)
+	end
+end
+plotsFolder.DescendantAdded:Connect(trackButton)
+for _, d in plotsFolder:GetDescendants() do
+	trackButton(d)
+end
+task.spawn(function()
+	while true do
+		task.wait(0.2)
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local nearest, best = nil, LABEL_RANGE
+		if root then
+			for _, b in buyButtons do
+				if b.Parent and b.Transparency < 1 then
+					local d = (b.Position - root.Position).Magnitude
+					if d < best then
+						nearest, best = b, d
+					end
+				end
+			end
+		end
+		for _, b in buyButtons do
+			local gui = b:FindFirstChild("NearLabel") :: BillboardGui?
+			if gui then
+				gui.Enabled = b == nearest
+			end
+		end
+	end
+end)
+
 -- Make your own observatory sign stand out (gold, visible from farther, local-only)
 task.spawn(function()
 	while (player:GetAttribute("PlotIndex") or 0) == 0 do

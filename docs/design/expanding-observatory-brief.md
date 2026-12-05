@@ -1,7 +1,7 @@
 ---
 from: claude
 to: eli
-status: pending
+status: ready-for-review
 task_type: design
 priority: high
 created: 2026-12-04
@@ -83,7 +83,7 @@ Income for context: a Common comet is 1/s, Uncommon 3, Rare 10, Epic 35, Legenda
 
 ---
 ## Deliverables / Integration Notes (Eli fills this in)
-- Design doc (save it in `AI_Collaboration/Outgoing/`):
-- Layout sketch or coordinate tables:
-- Open questions for Claude/mikey:
-- Suggested follow-up modeling tasks:
+- Design doc: `D:\Roblox games\Claude\AI_Collaboration\Outgoing\2026-12-04 Expanding observatory design plan.md`
+- Layout sketch or coordinate tables: staged 90 × 90 layout, permanent-anchor positions, 24-node purchase loop, and 47-row build order in the design doc.
+- Open questions for Claude/mikey: resolve one-pad visual start vs `Config.StartPads = 3`; approve the bootstrap pad-price exception; confirm 90 × 90 plot clearance; decide whether the Comet Index is per-base or shared.
+- Suggested follow-up modeling tasks: observatory facade/shutter trim; vault door/crown; uplink dish; turret head. The three dome tiers are already imported and tier-swapped in Studio.

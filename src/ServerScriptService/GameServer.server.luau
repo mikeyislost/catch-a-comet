@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 local Config = require(ReplicatedStorage:WaitForChild("Config"))
 local PlayerData = require(script.Parent:WaitForChild("PlayerData"))
 local MapBuilder = require(script.Parent:WaitForChild("MapBuilder"))
+local BaseBuild = require(script.Parent:WaitForChild("BaseBuild"))
 
 local Map = MapBuilder.Build()
 require(script.Parent:WaitForChild("Leaderboards")).Start(Map.Hub and Map.Hub.BoardSlots)
@@ -172,6 +173,7 @@ end
 local function canRebirth(data): boolean
 	return observatoryLevel(data) >= Config.RebirthMinObsLevel and data.Pads >= Config.RebirthMinPads
 end
+BaseBuild.CanRebirth = canRebirth
 
 -- Every Stardust gain goes through here so lifetime earnings (the leaderboard stat) stay right.
 -- Spending only lowers Stardust, never TotalEarned.
@@ -301,7 +303,7 @@ local function applySpeed(player: Player)
 				local alarm = ownerProfile and upLevel(ownerProfile.Data, "Alarm") or 0
 				if alarm > 0 then
 					local rel = plot.Origin:PointToObjectSpace(root.Position)
-					if math.abs(rel.X) < 32 and math.abs(rel.Z) < 32 then
+					if math.abs(rel.X) < 46 and math.abs(rel.Z) < 46 then
 						speed *= 1 - 0.08 * alarm
 					end
 				end
@@ -407,25 +409,30 @@ local function addPrompt(comet: Part, actionText: string): ProximityPrompt
 	return prompt
 end
 
--- Observatory dome meshes (Eli's CAC_Dome_T1..T3 in ServerStorage.DomeMeshes) swap tiers
--- as Observatory Level rises. Each is ~1-4k triangles, so no High Detail fallback needed.
+-- Observatory dome meshes (Eli's CAC_Dome_T1..T3 in ServerStorage.DomeMeshes) sit on the
+-- tower once it's built. The tier follows the Telescope: T2 at Lv 5, T3 at Lv 9.
 local DOME_TEMPLATES = game:GetService("ServerStorage"):FindFirstChild("DomeMeshes")
-local DOME_TIER_LEVELS = { 0, 10, 25 } -- Observatory Level needed for tier 1, 2, 3
 
-local function domeTierFor(level: number): number
-	local tier = 1
-	for i, need in DOME_TIER_LEVELS do
-		if level >= need then
-			tier = i
-		end
+local function domeTierFor(telescopeLevel: number): number
+	if telescopeLevel >= 9 then
+		return 3
+	elseif telescopeLevel >= 5 then
+		return 2
 	end
-	return tier
+	return 1
 end
 
--- Replaces the plot's "Dome" part with the tier's mesh (keeps its current colour/material)
-local function setDomeTier(plot, tier: number): boolean
-	local template = DOME_TEMPLATES and DOME_TEMPLATES:FindFirstChild("T" .. tier) :: BasePart?
+-- Puts the tier's dome mesh on the plot's tower (nil removes it). Keeps colour/material.
+local function setDomeTier(plot, tier: number?): boolean
 	local current = plot.Model:FindFirstChild("Dome") :: BasePart?
+	if not tier then
+		if current then
+			current:Destroy()
+			return true
+		end
+		return false
+	end
+	local template = DOME_TEMPLATES and DOME_TEMPLATES:FindFirstChild("T" .. tier) :: BasePart?
 	if not template or (current and current:GetAttribute("Tier") == tier) then
 		return false
 	end
@@ -433,8 +440,9 @@ local function setDomeTier(plot, tier: number): boolean
 	dome.Name = "Dome"
 	dome:SetAttribute("Tier", tier)
 	dome:SetAttribute("Height", template.Size.Y)
-	-- base sits on top of the tower (top at y = 18), opening faces the crater (-Z)
-	dome.CFrame = plot.Origin * CFrame.new(25, 18 + template.Size.Y / 2, 25)
+	-- base sits on top of the tower, opening faces the crater (-Z)
+	local t = BaseBuild.TOWER
+	dome.CFrame = plot.Origin * CFrame.new(t.X, BaseBuild.TOWER_TOP + template.Size.Y / 2, t.Z)
 	if current then
 		dome.Color = current.Color
 		dome.Material = current.Material
@@ -448,14 +456,11 @@ local function setDomeTier(plot, tier: number): boolean
 	return true
 end
 
-for _, plot in Map.Plots do
-	setDomeTier(plot, 1)
-end
-
 -- Forward declarations
 local pickUp
 local renderPlot
-local renderUpgradeVisuals
+local renderBase
+local clearBase
 local applyCosmetics
 local resetCosmetics
 local refreshBaseExtras -- tycoon buy buttons + Comet Index wall (defined further down)
@@ -836,11 +841,8 @@ function renderPlot(player: Player)
 
 	for i, pad in plot.Pads do
 		local unlocked = i <= data.Pads
-		pad.Transparency = unlocked and 0 or 0.6
-		local lock = pad:FindFirstChild("LockLabel", true)
-		if lock then
-			(lock :: TextLabel).Visible = not unlocked
-		end
+		pad.Transparency = unlocked and 0 or 1
+		pad.CanCollide = unlocked
 
 		local rarityName = data.Comets[i]
 		if rarityName then
@@ -871,202 +873,156 @@ function renderPlot(player: Player)
 		end
 	end
 
-	renderUpgradeVisuals(player)
+	renderBase(player)
 	applyCosmetics(player)
 	refreshBaseExtras(player)
 end
 
 local function clearPlot(plot)
-	setDomeTier(plot, 1)
+	setDomeTier(plot, nil)
+	clearBase(plot)
 	resetCosmetics(plot)
 	refreshBaseExtras(nil, plot)
 	plot.Visuals:ClearAllChildren()
-	if plot.UpgradeVisuals then
-		plot.UpgradeVisuals:ClearAllChildren()
-	end
-	local tel = plot.Model:FindFirstChild("Telescope")
-	if tel then
-		tel.Size = Vector3.new(12, 2.2, 2.2)
-		tel.Color = Color3.fromRGB(60, 60, 80)
-	end
 	plot.Sign.Text = ""
 	plot.Shield.Transparency = 1
-	for _, pad in plot.Pads do
-		pad.Transparency = 0.6
-		local lock = pad:FindFirstChild("LockLabel", true)
-		if lock then
-			(lock :: TextLabel).Visible = true
-		end
+	for i, pad in plot.Pads do
+		pad.Transparency = i == 1 and 0 or 1
+		pad.CanCollide = i == 1
 	end
 end
 
 -------------------------------------------------------------------------------
--- Observatory upgrade visuals (rebuilt whenever a level changes)
+-- Expanding observatory: bought BaseBuild stages, built piece by piece
 -------------------------------------------------------------------------------
 
-local function vpart(folder: Instance, props): Part
+local builtPieces = {} -- [plotIndex] = { ["StageId:step"] = { BasePart } }
+
+local function accentColor(plot): Color3
+	return plot.TrimColor or plot.Color
+end
+
+local function makePiece(plot, spec, folder: Instance): BasePart
 	local p = Instance.new("Part")
+	p.Name = spec.Name
 	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
 	p.TopSurface = Enum.SurfaceType.Smooth
 	p.BottomSurface = Enum.SurfaceType.Smooth
-	for k, v in props do
-		(p :: any)[k] = v
+	if spec.Shape then
+		p.Shape = spec.Shape
+	end
+	p.Size = spec.Size
+	p.CFrame = plot.Origin * spec.CF
+	if spec.Color == "Accent" then
+		p.Color = accentColor(plot)
+		p:SetAttribute("Accent", true) -- cosmetics recolour these with the trim
+	elseif typeof(spec.Color) == "Color3" then
+		p.Color = spec.Color
+	else
+		p.Color = BaseBuild.Palette[spec.Color] or BaseBuild.Palette.Metal
+	end
+	p.Material = spec.Material or Enum.Material.SmoothPlastic
+	p.Transparency = spec.Transparency or 0
+	p.CanCollide = spec.Collide == true
+	p.CanQuery = spec.Collide == true
+	p.CanTouch = false
+	if spec.Light then
+		local l = Instance.new("PointLight")
+		l.Color = p.Color
+		l.Range = spec.Light
+		l.Brightness = 1
+		l.Parent = p
 	end
 	p.Parent = folder
 	return p
 end
 
-local UPRIGHT = CFrame.Angles(0, 0, math.rad(90)) -- turns a cylinder's X axis upright
+-- New pieces drop into place and fade in
+local function animateIn(p: BasePart, delay: number)
+	local target = p.CFrame
+	local alpha = p.Transparency
+	p.CFrame = target + Vector3.new(0, 8, 0)
+	p.Transparency = 1
+	TweenService:Create(p, TweenInfo.new(0.55, Enum.EasingStyle.Back, Enum.EasingDirection.Out, 0, false, delay), { CFrame = target, Transparency = alpha }):Play()
+end
 
--- Which upgrade-visual parts "build in" (scale up from nothing) when that upgrade is bought
-local BUILD_PREFIXES = {
-	Telescope = { "TelescopeLens" },
-	Refinery = { "Refinery" },
-	Vault = { "Vault" },
-	ShieldGen = { "Shield" },
-	Alarm = { "Turret", "AlarmLight" },
-	Tractor = { "Dish" },
-	Uplink = { "Satellite", "SolarPanel", "SatLight" },
-}
+function clearBase(plot)
+	builtPieces[plot.Index] = nil
+	if plot.UpgradeVisuals then
+		plot.UpgradeVisuals:ClearAllChildren()
+	end
+end
 
-function renderUpgradeVisuals(player: Player, animateKey: string?)
+-- Builds whatever the player's data says is built, adding only what's new and removing
+-- what isn't built any more (Rebirth). animate = a purchase: tween the new pieces in.
+function renderBase(player: Player, animate: boolean?)
 	local plot = playerPlot[player]
 	local profile = PlayerData.Get(player)
 	if not plot or not profile or not plot.UpgradeVisuals then
 		return
 	end
 	local data = profile.Data
-	local folder = plot.UpgradeVisuals
-	folder:ClearAllChildren()
-	local o: CFrame = plot.Origin
-	local accent: Color3 = plot.Color or Color3.fromRGB(120, 200, 255)
-	local metal = Color3.fromRGB(200, 200, 215)
-	local dark = Color3.fromRGB(55, 55, 75)
-
-	-- Dome tier follows Observatory Level (T1 Lv 0-9, T2 Lv 10-24, T3 Lv 25+)
-	local oldDome = plot.Model:FindFirstChild("Dome")
-	local oldTier = oldDome and oldDome:GetAttribute("Tier") or 1
-	local tier = domeTierFor(observatoryLevel(data))
-	if setDomeTier(plot, tier) and tier > oldTier then
-		local newDome = plot.Model:FindFirstChild("Dome") :: BasePart?
-		if newDome then
-			local target = newDome.Size
-			newDome.Size = target * 0.05
-			TweenService:Create(newDome, TweenInfo.new(0.8, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = target }):Play()
-			Fx:FireAllClients("Build", newDome.Position, accent)
-			Notify:FireClient(player, ("Your observatory dome upgraded to tier %d!"):format(tier), "Good")
-		end
-	end
-
-	-- Telescope: the tube grows and turns gold at level 5+, with a glowing lens ring
-	local t = upLevel(data, "Telescope")
-	local tel = plot.Model:FindFirstChild("Telescope") :: BasePart?
-	if tel then
-		local d = 2.2 + t * 0.18
-		tel.Size = Vector3.new(12 + t * 1.2, d, d)
-		tel.Color = t >= 5 and Color3.fromRGB(255, 200, 60) or Color3.fromRGB(60, 60, 80)
-		if t >= 1 then
-			vpart(folder, {
-				Name = "TelescopeLens",
-				Shape = Enum.PartType.Cylinder,
-				Size = Vector3.new(0.4, d + 0.9, d + 0.9),
-				CFrame = tel.CFrame * CFrame.new(tel.Size.X / 2, 0, 0),
-				Color = accent,
-				Material = Enum.Material.Neon,
-			})
-		end
-	end
-
-	-- Refinery: one glass tank of glowing stardust per 2 levels along the back wall
-	local r = upLevel(data, "Refinery")
-	for i = 1, math.ceil(r / 2) do
-		local base = o * CFrame.new(-27 + (i - 1) * 4.6, 0, 27)
-		local full = math.min(2, r - (i - 1) * 2) / 2 -- 0.5 or 1
-		vpart(folder, { Name = "RefineryTank", Shape = Enum.PartType.Cylinder, Size = Vector3.new(8, 4, 4), CFrame = base * CFrame.new(0, 5, 0) * UPRIGHT, Color = Color3.fromRGB(180, 220, 255), Material = Enum.Material.Glass, Transparency = 0.55 })
-		vpart(folder, { Name = "RefineryFluid", Shape = Enum.PartType.Cylinder, Size = Vector3.new(7 * full, 3.3, 3.3), CFrame = base * CFrame.new(0, 1.5 + 3.5 * full, 0) * UPRIGHT, Color = Color3.fromRGB(255, 200, 60), Material = Enum.Material.Neon })
-		vpart(folder, { Name = "RefineryCap", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 4.4, 4.4), CFrame = base * CFrame.new(0, 9.2, 0) * UPRIGHT, Color = metal, Material = Enum.Material.Metal })
-	end
-
-	-- Stardust Vault: a safe that grows taller, with a glowing door ring
-	local v = upLevel(data, "Vault")
-	if v > 0 then
-		local h = 5 + v
-		local base = o * CFrame.new(6, 0, 27)
-		vpart(folder, { Name = "Vault", Size = Vector3.new(8, h, 4), CFrame = base * CFrame.new(0, 1 + h / 2, 0), Color = dark, Material = Enum.Material.DiamondPlate })
-		vpart(folder, { Name = "VaultDoor", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.4, 4.5, 4.5), CFrame = base * CFrame.new(0, 1 + h / 2, -2.1) * CFrame.Angles(0, math.rad(90), 0), Color = Color3.fromRGB(255, 200, 60), Material = Enum.Material.Neon })
-	end
-
-	-- Shield Generator: a pylon in the front-right corner, taller each level
-	local s = upLevel(data, "ShieldGen")
-	if s > 0 then
-		local h = 6 + s * 2
-		local base = o * CFrame.new(26, 0, -26)
-		vpart(folder, { Name = "ShieldPylon", Shape = Enum.PartType.Cylinder, Size = Vector3.new(h, 2, 2), CFrame = base * CFrame.new(0, 1 + h / 2, 0) * UPRIGHT, Color = metal, Material = Enum.Material.Metal })
-		local orb = vpart(folder, { Name = "ShieldOrb", Shape = Enum.PartType.Ball, Size = Vector3.new(3, 3, 3), CFrame = base * CFrame.new(0, 2 + h, 0), Color = Color3.fromRGB(110, 200, 255), Material = Enum.Material.Neon })
-		local light = Instance.new("PointLight")
-		light.Color = orb.Color
-		light.Range = 8 + s * 3
-		light.Brightness = 1 + s * 0.3
-		light.Parent = orb
-	end
-
-	-- Alarm Turret: front-left corner, more red warning lights per level
-	local a = upLevel(data, "Alarm")
-	if a > 0 then
-		local base = o * CFrame.new(-26, 0, -26)
-		vpart(folder, { Name = "TurretBase", Shape = Enum.PartType.Cylinder, Size = Vector3.new(3, 4, 4), CFrame = base * CFrame.new(0, 2.5, 0) * UPRIGHT, Color = dark, Material = Enum.Material.Metal })
-		vpart(folder, { Name = "TurretHead", Size = Vector3.new(3, 2.4, 3), CFrame = base * CFrame.new(0, 5, 0), Color = metal, Material = Enum.Material.Metal })
-		vpart(folder, { Name = "TurretBarrel", Shape = Enum.PartType.Cylinder, Size = Vector3.new(3 + a * 0.4, 0.8, 0.8), CFrame = base * CFrame.new(0, 5.2, -2 - a * 0.2) * CFrame.Angles(0, math.rad(90), 0), Color = dark, Material = Enum.Material.Metal })
-		for i = 1, a do
-			vpart(folder, { Name = "AlarmLight", Shape = Enum.PartType.Ball, Size = Vector3.new(0.7, 0.7, 0.7), CFrame = base * CFrame.new(-1.6 + (i - 1) * 0.8, 6.5, 0), Color = Color3.fromRGB(255, 60, 60), Material = Enum.Material.Neon })
-		end
-	end
-
-	-- Tractor Beam: a dish on top of the dome that grows each level
-	local tr = upLevel(data, "Tractor")
-	local domeNow = plot.Model:FindFirstChild("Dome")
-	local domeTop = o * CFrame.new(25, 18 + (domeNow and domeNow:GetAttribute("Height") or 6.2), 25)
-	if tr > 0 then
-		vpart(folder, { Name = "DishMast", Shape = Enum.PartType.Cylinder, Size = Vector3.new(3, 0.6, 0.6), CFrame = domeTop * CFrame.new(0, 1.5, 0) * UPRIGHT, Color = metal, Material = Enum.Material.Metal })
-		local dish = 3 + tr * 0.8
-		vpart(folder, { Name = "Dish", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.5, dish, dish), CFrame = domeTop * CFrame.new(0, 3.2, 0) * CFrame.Angles(math.rad(-40), 0, 0) * UPRIGHT, Color = metal, Material = Enum.Material.Metal })
-		vpart(folder, { Name = "DishCore", Shape = Enum.PartType.Ball, Size = Vector3.new(0.9, 0.9, 0.9), CFrame = domeTop * CFrame.new(0, 3.5, -0.4), Color = Color3.fromRGB(120, 255, 200), Material = Enum.Material.Neon })
-	end
-
-	-- Satellite Uplink: satellites hovering above the dome
-	local u = upLevel(data, "Uplink")
-	for i = 1, u do
-		local ang = (i / 3) * math.pi * 2
-		local satCf = domeTop * CFrame.new(math.cos(ang) * 8, 8 + i * 1.5, math.sin(ang) * 8) * CFrame.Angles(0, ang, 0)
-		vpart(folder, { Name = "Satellite", Size = Vector3.new(1.6, 1.6, 2.4), CFrame = satCf, Color = metal, Material = Enum.Material.Metal })
-		vpart(folder, { Name = "SolarPanel", Size = Vector3.new(6, 0.15, 1.8), CFrame = satCf, Color = Color3.fromRGB(50, 90, 200), Material = Enum.Material.Glass })
-		vpart(folder, { Name = "SatLight", Shape = Enum.PartType.Ball, Size = Vector3.new(0.6, 0.6, 0.6), CFrame = satCf * CFrame.new(0, 1, 0), Color = accent, Material = Enum.Material.Neon })
-	end
-
-	-- Build-in effect for the upgrade that was just bought
-	local prefixes = animateKey and BUILD_PREFIXES[animateKey]
-	if prefixes then
-		local burstAt: Vector3? = nil
-		for _, p in folder:GetChildren() do
-			if p:IsA("BasePart") then
-				for _, pre in prefixes do
-					if string.sub(p.Name, 1, #pre) == pre then
-						local target = p.Size
-						p.Size = target * 0.05
-						TweenService:Create(p, TweenInfo.new(0.6, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = target }):Play()
-						burstAt = burstAt or p.Position
-						break
-					end
+	local have = builtPieces[plot.Index] or {}
+	builtPieces[plot.Index] = have
+	local want = {}
+	local newParts = {}
+	for _, stage in BaseBuild.Stages do
+		for step = 1, BaseBuild.Progress(data, stage) do
+			local key = stage.Id .. ":" .. step
+			want[key] = true
+			if not have[key] then
+				local list = {}
+				for _, spec in stage.Build(step) do
+					local p = makePiece(plot, spec, plot.UpgradeVisuals)
+					table.insert(list, p)
+					table.insert(newParts, p)
 				end
+				have[key] = list
 			end
 		end
-		if burstAt then
-			Fx:FireAllClients("Build", burstAt, accent)
+	end
+	for key, list in have do
+		if not want[key] then
+			for _, p in list do
+				p:Destroy()
+			end
+			have[key] = nil
 		end
 	end
+
+	-- The dome goes on once the tower shell is built
+	local towerBuilt = BaseBuild.Progress(data, BaseBuild.ById.Tower) > 0
+	local tier = towerBuilt and domeTierFor(upLevel(data, "Telescope")) or nil
+	local oldDome = plot.Model:FindFirstChild("Dome")
+	local oldTier = oldDome and oldDome:GetAttribute("Tier")
+	if setDomeTier(plot, tier) and tier then
+		local newDome = plot.Model:FindFirstChild("Dome") :: BasePart?
+		if newDome and animate then
+			table.insert(newParts, newDome)
+			if oldTier and tier > oldTier then
+				Notify:FireClient(player, ("Your observatory dome upgraded to tier %d!"):format(tier), "Good")
+			end
+		end
+	end
+
+	if animate and #newParts > 0 then
+		for i, p in newParts do
+			animateIn(p, math.min(i - 1, 12) * 0.04)
+		end
+		Fx:FireAllClients("Build", newParts[1].Position, accentColor(plot))
+	end
+end
+
+-- Server-side gate for upgrade buys from the menus: the level's build stage must be
+-- unlocked at the base (its prerequisite built). Returns true (and tells the player) if locked.
+local function stageLocked(player: Player, data, system: string, level: number): boolean
+	local stage = BaseBuild.StageForLevel(system, level)
+	if stage and not BaseBuild.IsAvailable(data, stage) then
+		local pre = BaseBuild.ById[stage.Prereq]
+		Notify:FireClient(player, ("Build %s at your observatory first to unlock %s."):format(pre and pre.Name or "more", stage.Name))
+		return true
+	end
+	return false
 end
 
 -------------------------------------------------------------------------------
@@ -1075,7 +1031,7 @@ end
 
 local DEFAULT_DOME_COLOR = Color3.fromRGB(235, 235, 245)
 local DEFAULT_PAD_COLOR = Color3.fromRGB(230, 230, 240)
-local TRIM_PARTS = { Trim = true, FenceRail = true, GateArch = true, DomeBand = true }
+local TRIM_PARTS = { Trim = true } -- plus any base piece tagged with the "Accent" attribute
 
 local function portalFx(deposit: BasePart, kind: string?)
 	local old = deposit:FindFirstChild("PortalFx")
@@ -1124,16 +1080,17 @@ function resetCosmetics(plot)
 	local m = plot.Model
 	local floor = m:FindFirstChild("Floor") :: BasePart?
 	if floor then
-		floor.Color = plot.Color
-		floor.Material = Enum.Material.SmoothPlastic
+		floor.Color = BaseBuild.Palette.Floor
+		floor.Material = Enum.Material.Slate
 	end
 	local wall = m:FindFirstChild("Wall") :: BasePart?
 	if wall then
 		wall.Color = plot.Color:Lerp(Color3.new(0, 0, 0), 0.4)
 		wall.Material = Enum.Material.Brick
 	end
-	for _, p in m:GetChildren() do
-		if p:IsA("BasePart") and TRIM_PARTS[p.Name] then
+	plot.TrimColor = plot.Color
+	for _, p in m:GetDescendants() do
+		if p:IsA("BasePart") and (TRIM_PARTS[p.Name] or p:GetAttribute("Accent")) then
 			p.Color = plot.Color
 		end
 	end
@@ -1193,8 +1150,9 @@ function applyCosmetics(player: Player, override: { [string]: string }?)
 	-- Trim colour: a bought trim wins, then the theme's trim, then the plot colour
 	local trimItem = pick("Trim")
 	local trimColor = (trimItem and trimItem.Color) or (theme and theme.Trim) or plot.Color
-	for _, p in m:GetChildren() do
-		if p:IsA("BasePart") and TRIM_PARTS[p.Name] then
+	plot.TrimColor = trimColor
+	for _, p in m:GetDescendants() do
+		if p:IsA("BasePart") and (TRIM_PARTS[p.Name] or p:GetAttribute("Accent")) then
 			p.Color = trimColor
 		end
 	end
@@ -1265,7 +1223,7 @@ local function checkIntruders(owner: Player, profile)
 			local root = getRoot(other)
 			if root then
 				local rel = plot.Origin:PointToObjectSpace(root.Position)
-				if math.abs(rel.X) < 32 and math.abs(rel.Z) < 32 then
+				if math.abs(rel.X) < 46 and math.abs(rel.Z) < 46 then
 					local key = owner.UserId .. ":" .. other.UserId
 					if os.clock() - (lastIntruderWarn[key] or 0) > 15 then
 						lastIntruderWarn[key] = os.clock()
@@ -1612,8 +1570,11 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 	elseif action == "BuySpeed" then
 		if data.SpeedLevel >= Config.MaxSpeedLevel then
 			Notify:FireClient(player, "Speed is maxed out!")
+		elseif stageLocked(player, data, "Speed", data.SpeedLevel + 1) then
+			-- told the player what to build first
 		elseif tryBuy(player, Config.SpeedCost(data.SpeedLevel)) then
 			data.SpeedLevel += 1
+			renderBase(player, true)
 			applySpeed(player)
 			Fx:FireClient(player, "Upgrade")
 			Notify:FireClient(player, ("Speed upgraded to level %d!"):format(data.SpeedLevel), "Good")
@@ -1621,12 +1582,15 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 	elseif action == "BuyPad" then
 		if data.Pads >= Config.MaxPads then
 			Notify:FireClient(player, "All pads unlocked!")
+		elseif stageLocked(player, data, "Pads", data.Pads + 1) then
+			-- told the player what to build first
 		elseif tryBuy(player, Config.PadCost(data.Pads)) then
 			data.Pads += 1
+			renderBase(player, true)
 			renderPlot(player)
 			local newPad = playerPlot[player] and playerPlot[player].Pads[data.Pads]
 			if newPad then
-				Fx:FireAllClients("Build", newPad.Position, Color3.fromRGB(120, 255, 255))
+				animateIn(newPad, 0.1)
 			end
 			Fx:FireClient(player, "Upgrade")
 			Notify:FireClient(player, "New comet pad unlocked!", "Good")
@@ -1648,12 +1612,31 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 			local level = data.Upgrades[def.Key] or 0
 			if level >= def.Max then
 				Notify:FireClient(player, def.Name .. " is maxed out!")
+			elseif stageLocked(player, data, def.Key, level + 1) then
+				-- told the player what to build first
 			elseif tryBuy(player, Config.UpgradeCost(def, level)) then
 				data.Upgrades[def.Key] = level + 1
-				renderUpgradeVisuals(player, def.Key)
+				renderBase(player, true)
 				applySpeed(player)
 				Fx:FireClient(player, "Upgrade")
 				Notify:FireClient(player, ("%s upgraded to level %d!"):format(def.Name, level + 1), "Good")
+			end
+		end
+	elseif action == "BuyStage" then
+		-- a building stage of the expanding observatory (walls, decks, rooms)
+		local stage = type(arg) == "string" and BaseBuild.ById[arg] or nil
+		if stage and stage.Kind == "Build" then
+			data.Built = data.Built or {}
+			if data.Built[stage.Id] then
+				Notify:FireClient(player, stage.Name .. " is already built.")
+			elseif not BaseBuild.IsAvailable(data, stage) then
+				Notify:FireClient(player, ("Build %s first."):format(BaseBuild.ById[stage.Prereq].Name))
+			elseif tryBuy(player, stage.Price) then
+				data.Built[stage.Id] = true
+				renderBase(player, true)
+				applyCosmetics(player)
+				Fx:FireClient(player, "Upgrade")
+				Notify:FireClient(player, ("Built: %s!"):format(stage.Name), "Good")
 			end
 		end
 	elseif action == "BuyCosmetic" or action == "EquipCosmetic" or action == "PreviewCosmetic" then
@@ -1694,6 +1677,7 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 			data.Pads = Config.StartPads
 			data.Comets = {}
 			data.Upgrades = {}
+			data.Built = {} -- the observatory goes back to a bare slab
 			renderPlot(player)
 			applySpeed(player)
 			local plot = playerPlot[player]
@@ -1713,77 +1697,121 @@ end
 Request.OnServerEvent:Connect(handleRequest)
 
 -------------------------------------------------------------------------------
--- Tycoon base: step-on buy buttons with an unlock chain, and a Comet Index wall
+-- Tycoon buy buttons (the next 1-3 BaseBuild stages) and the Comet Index gallery
 -------------------------------------------------------------------------------
 
--- Each button: what it buys, where it sits in the plot (local x, z), and when it appears
-local BUTTONS = {
-	{ Key = "Pads", Name = "Comet Pad", X = 22, Z = -18 },
-	{ Key = "Speed", Name = "Speed", X = 28, Z = -18 },
-	{ Key = "Refinery", X = 22, Z = -10 },
-	{ Key = "Telescope", X = 28, Z = -10 },
-	{ Key = "Vault", X = 22, Z = -2, Unlock = function(d) return upLevel(d, "Refinery") >= 1 end },
-	{ Key = "Uplink", X = 28, Z = -2, Unlock = function(d) return upLevel(d, "Telescope") >= 1 end },
-	{ Key = "Tractor", X = 22, Z = 6, Unlock = function(d) return d.Pads >= 5 end },
-	{ Key = "ShieldGen", X = 28, Z = 6, Unlock = function(d) return observatoryLevel(d) >= 3 end },
-	{ Key = "Alarm", X = 22, Z = 14, Unlock = function(d) return upLevel(d, "ShieldGen") >= 1 end },
-	{ Key = "Rebirth", Name = "Rebirth", X = 28, Z = 14, Unlock = function(d) return canRebirth(d) end },
-}
+local MAX_BUTTONS = 3
+local BUTTON_READY = Color3.fromRGB(70, 220, 110)
+local BUTTON_IDLE = Color3.fromRGB(96, 100, 120)
+local BUTTON_REBIRTH = Color3.fromRGB(170, 100, 255)
 
--- Returns current level, max level and next cost for a button
-local function buttonState(data, def): (number, number, number?)
-	if def.Key == "Rebirth" then
-		local r = data.Rebirths or 0
-		return r, math.huge, Config.RebirthCost(r)
-	elseif def.Key == "Pads" then
-		return data.Pads, Config.MaxPads, data.Pads < Config.MaxPads and Config.PadCost(data.Pads) or nil
-	elseif def.Key == "Speed" then
-		return data.SpeedLevel, Config.MaxSpeedLevel, data.SpeedLevel < Config.MaxSpeedLevel and Config.SpeedCost(data.SpeedLevel) or nil
+-- Price of the stage's next purchase
+local function stageCost(data, stage): number
+	if stage.Kind == "Build" then
+		return stage.Price
+	elseif stage.Kind == "Pad" then
+		return Config.PadCost(data.Pads)
+	elseif stage.Kind == "Rebirth" then
+		return Config.RebirthCost(data.Rebirths or 0)
+	elseif stage.System == "Speed" then
+		return Config.SpeedCost(data.SpeedLevel)
 	end
-	local up = Config.GetUpgrade(def.Key)
-	local lv = upLevel(data, def.Key)
-	return lv, up.Max, lv < up.Max and Config.UpgradeCost(up, lv) or nil
+	return Config.UpgradeCost(Config.GetUpgrade(stage.System), upLevel(data, stage.System))
+end
+
+local function stageTitle(data, stage): string
+	if stage.Kind == "System" and stage.Steps > 1 then
+		local step = BaseBuild.SystemLevel(data, stage.System) - stage.From + 2
+		return ("%s  (%d/%d)"):format(stage.Name, step, stage.Steps)
+	elseif stage.Kind == "Rebirth" then
+		return ("REBIRTH #%d"):format((data.Rebirths or 0) + 1)
+	end
+	return stage.Name
+end
+
+local function buyStage(player: Player, stage)
+	if stage.Kind == "Rebirth" then
+		Fx:FireClient(player, "RebirthPrompt") -- the client shows a confirm dialog first
+	elseif stage.Kind == "Build" then
+		handleRequest(player, "BuyStage", stage.Id)
+	elseif stage.Kind == "Pad" then
+		handleRequest(player, "BuyPad")
+	elseif stage.System == "Speed" then
+		handleRequest(player, "BuySpeed")
+	else
+		handleRequest(player, "BuyUpgrade", stage.System)
+	end
 end
 
 local buttonDebounce = {}
-local plotExtras = {} -- [plotIndex] = { Buttons = { [key] = { Part, Label } }, Orbs = { [rarity] = { Part, Label } }, Title }
+local plotExtras = {} -- [plotIndex] = { Buttons = { button }, Plinths = { [rarity] = plinth } }
+
+local function textLabel(parent: Instance, font: Enum.Font): TextLabel
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = 1
+	t.TextScaled = true
+	t.Font = font
+	t.TextColor3 = Color3.new(1, 1, 1)
+	t.TextStrokeTransparency = 0.3
+	t.Text = ""
+	t.Parent = parent
+	return t
+end
 
 local function buildPlotExtras(plot)
 	local o: CFrame = plot.Origin
 	local folder = Instance.new("Folder")
 	folder.Name = "BaseExtras"
 	folder.Parent = plot.Model
-	local extras = { Buttons = {}, Orbs = {} }
+	local extras = { Buttons = {}, Plinths = {} }
 
-	for _, def in BUTTONS do
+	-- A small pool of step-on buttons, moved onto the next stages' spots
+	for i = 1, MAX_BUTTONS do
 		local pad = Instance.new("Part")
-		pad.Name = "BuyButton_" .. def.Key
-		pad.Size = Vector3.new(4.5, 0.5, 4.5)
-		pad.CFrame = o * CFrame.new(def.X, 1.25, def.Z)
+		pad.Name = "BuyButton" .. i
+		pad.Size = Vector3.new(6, 0.6, 6)
+		pad.CFrame = o * CFrame.new(0, -10, 0)
 		pad.Anchored = true
 		pad.CanQuery = false
-		pad.Material = Enum.Material.Neon
-		pad.Color = Color3.fromRGB(110, 110, 120)
+		pad.CanCollide = false
+		pad.CanTouch = false
+		pad.Transparency = 1
+		pad.Material = Enum.Material.SmoothPlastic
+		pad.Color = BUTTON_IDLE
 		pad.TopSurface = Enum.SurfaceType.Smooth
+		pad:SetAttribute("BuyButton", true)
 		pad.Parent = folder
 
-		local gui = Instance.new("BillboardGui")
-		gui.Size = UDim2.fromOffset(150, 52)
-		gui.StudsOffset = Vector3.new(0, 3.2, 0)
-		gui.MaxDistance = 45
-		gui.Parent = pad
-		local text = Instance.new("TextLabel")
-		text.Size = UDim2.fromScale(1, 1)
-		text.BackgroundTransparency = 1
-		text.TextScaled = true
-		text.Font = Enum.Font.GothamBlack
-		text.TextColor3 = Color3.new(1, 1, 1)
-		text.TextStrokeTransparency = 0.2
-		text.Parent = gui
+		-- Price painted on the top face (always on, never overlaps anything)
+		local top = Instance.new("SurfaceGui")
+		top.Name = "PriceTop"
+		top.Face = Enum.NormalId.Top
+		top.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		top.PixelsPerStud = 30
+		top.LightInfluence = 0
+		top.Enabled = false
+		top.Parent = pad
+		local topText = textLabel(top, Enum.Font.GothamBlack)
+		topText.Size = UDim2.fromScale(0.9, 0.5)
+		topText.Position = UDim2.fromScale(0.05, 0.25)
 
+		-- Name + price label: the client enables it only on the nearest button within 18 studs
+		local gui = Instance.new("BillboardGui")
+		gui.Name = "NearLabel"
+		gui.Size = UDim2.fromOffset(180, 56)
+		gui.StudsOffset = Vector3.new(0, 3.5, 0)
+		gui.MaxDistance = 40
+		gui.Enabled = false
+		gui.Parent = pad
+		local label = textLabel(gui, Enum.Font.GothamBlack)
+		label.TextStrokeTransparency = 0.1
+
+		local button = { Part = pad, Top = top, TopText = topText, Label = label, Stage = nil }
 		pad.Touched:Connect(function(hit)
 			local who = Players:GetPlayerFromCharacter(hit.Parent)
-			if not who or plotOwners[plot.Index] ~= who or pad.Transparency >= 1 then
+			local stage = button.Stage
+			if not who or not stage or plotOwners[plot.Index] ~= who or pad.Transparency >= 1 then
 				return -- visitors can look, but only the owner can buy
 			end
 			local t = os.clock()
@@ -1791,92 +1819,65 @@ local function buildPlotExtras(plot)
 				return
 			end
 			buttonDebounce[who] = t + 0.8
-			if def.Key == "Rebirth" then
-				Fx:FireClient(who, "RebirthPrompt") -- the client shows a confirm dialog first
-				return
-			elseif def.Key == "Pads" then
-				handleRequest(who, "BuyPad")
-			elseif def.Key == "Speed" then
-				handleRequest(who, "BuySpeed")
-			else
-				handleRequest(who, "BuyUpgrade", def.Key)
-			end
-			if refreshBaseExtras then
-				refreshBaseExtras(who)
-			end
+			buyStage(who, stage)
+			refreshBaseExtras(who)
 		end)
-		extras.Buttons[def.Key] = { Part = pad, Label = text, Gui = gui }
+		extras.Buttons[i] = button
 	end
 
-	-- Comet Index wall above the back wall: one orb per rarity, dark until discovered
-	local board = Instance.new("Part")
-	board.Name = "IndexBoard"
-	board.Size = Vector3.new(38, 8, 1)
-	board.CFrame = o * CFrame.new(-8, 13, 30.5)
-	board.Anchored = true
-	board.CanQuery = false
-	board.Color = Color3.fromRGB(25, 25, 45)
-	board.Material = Enum.Material.SmoothPlastic
-	board.Parent = folder
-	local titleGui = Instance.new("BillboardGui")
-	titleGui.Size = UDim2.fromOffset(260, 40)
-	titleGui.StudsOffset = Vector3.new(0, 5.5, 0)
-	titleGui.MaxDistance = 90
-	titleGui.Parent = board
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.fromScale(1, 1)
-	title.BackgroundTransparency = 1
-	title.TextScaled = true
-	title.Font = Enum.Font.GothamBlack
-	title.TextColor3 = Color3.fromRGB(255, 200, 60)
-	title.TextStrokeTransparency = 0.2
-	title.Text = "COMET INDEX"
-	title.Parent = titleGui
-	extras.Title = title
-
+	-- Comet Index gallery: a plinth per rarity, hidden until the Gallery is built
 	local total = 0
 	for _, r in Config.Rarities do
 		total += r.Weight
 	end
 	for i, r in Config.Rarities do
-		local orb = Instance.new("Part")
-		orb.Name = "IndexOrb_" .. r.Name
-		orb.Shape = Enum.PartType.Ball
-		orb.Size = Vector3.new(3.6, 3.6, 3.6)
-		orb.CFrame = o * CFrame.new(-23 + (i - 1) * 6, 13, 29.4)
-		orb.Anchored = true
-		orb.CanCollide = false
-		orb.Color = Color3.fromRGB(15, 15, 25)
-		orb.Parent = folder
-		local g = Instance.new("BillboardGui")
-		g.Size = UDim2.fromOffset(90, 30)
-		g.StudsOffset = Vector3.new(0, -3, 0)
-		g.MaxDistance = 50
-		g.Parent = orb
-		local l = Instance.new("TextLabel")
-		l.Size = UDim2.fromScale(1, 1)
-		l.BackgroundTransparency = 1
-		l.TextScaled = true
-		l.Font = Enum.Font.GothamBold
-		l.TextColor3 = Color3.new(1, 1, 1)
-		l.TextStrokeTransparency = 0.3
-		l.Text = "???"
-		l.Parent = g
-		-- Click an orb to read about that comet (works for visitors too)
-		local click = Instance.new("ClickDetector")
-		click.MaxActivationDistance = 40
-		click.Parent = orb
-		click.MouseClick:Connect(function(who)
-			local owner = plotOwners[plot.Index]
-			local ownerProfile = owner and PlayerData.Get(owner)
-			local found = ownerProfile and ownerProfile.Data.Discovered[r.Name]
-			if found then
-				Notify:FireClient(who, ("%s comet: %.1f%% drop chance, +%s Stardust/s"):format(r.Name, r.Weight / total * 100, Config.FormatNumber(r.Rate)))
-			else
-				Notify:FireClient(who, "??? Not discovered yet. Keep catching comets!")
-			end
-		end)
-		extras.Orbs[r.Name] = { Part = orb, Label = l }
+		local pos = BaseBuild.PlinthPositions[i]
+		if pos then
+			local base = BaseBuild.GALLERY_FLOOR
+			local column = Instance.new("Part")
+			column.Name = "IndexPlinth"
+			column.Shape = Enum.PartType.Cylinder
+			column.Size = Vector3.new(3, 2.4, 2.4)
+			column.CFrame = o * CFrame.new(pos.X, base + 1.5, pos.Z) * CFrame.Angles(0, 0, math.rad(90))
+			column.Anchored = true
+			column.CanQuery = false
+			column.Color = BaseBuild.Palette.Metal
+			column.Material = Enum.Material.SmoothPlastic
+			column.Parent = folder
+			local orb = Instance.new("Part")
+			orb.Name = "IndexOrb_" .. r.Name
+			orb.Shape = Enum.PartType.Ball
+			orb.Size = Vector3.new(1.8, 1.8, 1.8)
+			orb.CFrame = o * CFrame.new(pos.X, base + 4, pos.Z)
+			orb.Anchored = true
+			orb.CanCollide = false
+			orb.Parent = folder
+			local light = Instance.new("PointLight")
+			light.Range = 7
+			light.Brightness = 1
+			light.Color = r.Color
+			light.Parent = orb
+			local g = Instance.new("BillboardGui")
+			g.Size = UDim2.fromOffset(90, 26)
+			g.StudsOffset = Vector3.new(0, 1.8, 0)
+			g.MaxDistance = 24
+			g.Parent = orb
+			local l = textLabel(g, Enum.Font.GothamBold)
+			-- Click an orb to read about that comet (works for visitors too)
+			local click = Instance.new("ClickDetector")
+			click.MaxActivationDistance = 30
+			click.Parent = orb
+			click.MouseClick:Connect(function(who)
+				local owner = plotOwners[plot.Index]
+				local ownerProfile = owner and PlayerData.Get(owner)
+				if ownerProfile and ownerProfile.Data.Discovered[r.Name] then
+					Notify:FireClient(who, ("%s comet: %.1f%% drop chance, +%s Stardust/s"):format(r.Name, r.Weight / total * 100, Config.FormatNumber(r.Rate)))
+				else
+					Notify:FireClient(who, "??? Not discovered yet. Keep catching comets!")
+				end
+			end)
+			extras.Plinths[r.Name] = { Column = column, Orb = orb, Light = light, Gui = g, Label = l }
+		end
 	end
 
 	plotExtras[plot.Index] = extras
@@ -1886,7 +1887,28 @@ for _, plot in Map.Plots do
 	buildPlotExtras(plot)
 end
 
--- Update buttons and the Index wall for a player's base (or blank an empty plot)
+-- Gallery sign text (on the GallerySign piece the Gallery stage builds)
+local function setGallerySign(plot, text: string)
+	local sign = plot.UpgradeVisuals and plot.UpgradeVisuals:FindFirstChild("GallerySign")
+	if not sign then
+		return
+	end
+	local gui = sign:FindFirstChild("SignGui")
+	if not gui then
+		gui = Instance.new("SurfaceGui")
+		gui.Name = "SignGui"
+		gui.Face = Enum.NormalId.Front -- faces into the gallery (-Z)
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 30
+		gui.LightInfluence = 0
+		gui.Parent = sign
+		local t = textLabel(gui, Enum.Font.GothamBlack)
+		t.TextColor3 = Color3.fromRGB(255, 210, 120)
+	end
+	(gui:FindFirstChildOfClass("TextLabel") :: TextLabel).Text = text
+end
+
+-- Move the buttons onto the next stages and update the gallery (or blank an empty plot)
 function refreshBaseExtras(player: Player?, emptyPlot)
 	local plot = emptyPlot or (player and playerPlot[player])
 	local extras = plot and plotExtras[plot.Index]
@@ -1896,45 +1918,61 @@ function refreshBaseExtras(player: Player?, emptyPlot)
 	local profile = player and PlayerData.Get(player)
 	local data = profile and profile.Data
 
-	for _, def in BUTTONS do
-		local b = extras.Buttons[def.Key]
-		local visible = data ~= nil and (def.Unlock == nil or def.Unlock(data))
-		b.Part.Transparency = visible and 0 or 1
-		b.Part.CanCollide = visible
-		b.Part.CanTouch = visible
-		b.Gui.Enabled = visible
-		if visible and data then
-			local lv, max, cost = buttonState(data, def)
-			local name = def.Name or Config.GetUpgrade(def.Key).Name
-			if def.Key == "Rebirth" then
-				b.Part.Color = data.Stardust >= (cost or 0) and Color3.fromRGB(190, 90, 255) or Color3.fromRGB(110, 110, 120)
-				b.Label.Text = ("REBIRTH  #%d\n%s"):format(lv + 1, Config.FormatNumber(cost or 0))
-			elseif not cost then
-				b.Part.Color = Color3.fromRGB(255, 200, 60)
-				b.Label.Text = ("%s\nMAX"):format(name)
-			else
-				b.Part.Color = data.Stardust >= cost and Color3.fromRGB(70, 220, 110) or Color3.fromRGB(110, 110, 120)
-				b.Label.Text = ("%s  Lv %d/%d\n%s"):format(name, lv, max, Config.FormatNumber(cost))
+	local stages = data and BaseBuild.ActiveStages(data, MAX_BUTTONS) or {}
+	for i, b in extras.Buttons do
+		local stage = stages[i]
+		b.Stage = stage
+		local pad = b.Part
+		if stage and data then
+			local spot = BaseBuild.Spots[stage.Spot]
+			-- turned so the price on the top face reads upright when walking in from the crater
+			local cf = plot.Origin * CFrame.new(spot.X, BaseBuild.FLOOR + 0.3, spot.Z) * CFrame.Angles(0, math.rad(90), 0)
+			if pad.CFrame ~= cf then
+				pad.CFrame = cf
 			end
+			local cost = stageCost(data, stage)
+			local afford = data.Stardust >= cost
+			pad.Transparency = 0
+			pad.CanCollide = true
+			pad.CanTouch = true
+			pad.Color = stage.Kind == "Rebirth" and BUTTON_REBIRTH or (afford and BUTTON_READY or BUTTON_IDLE)
+			pad.Material = afford and Enum.Material.Neon or Enum.Material.SmoothPlastic
+			b.Top.Enabled = true
+			b.TopText.Text = Config.FormatNumber(cost)
+			b.Label.Text = ("%s\n%s Stardust"):format(stageTitle(data, stage), Config.FormatNumber(cost))
+			b.Label.TextColor3 = afford and Color3.new(1, 1, 1) or Color3.fromRGB(200, 200, 215)
+		else
+			pad.Transparency = 1
+			pad.CanCollide = false
+			pad.CanTouch = false
+			pad.CFrame = plot.Origin * CFrame.new(0, -10, 0)
+			b.Top.Enabled = false
+			b.Label.Text = ""
 		end
 	end
 
+	local galleryBuilt = data ~= nil and BaseBuild.Progress(data, BaseBuild.ById.Gallery) > 0
 	local found = 0
 	for _, r in Config.Rarities do
-		local orb = extras.Orbs[r.Name]
+		local pl = extras.Plinths[r.Name]
 		local discovered = data ~= nil and data.Discovered[r.Name] == true
 		if discovered then
 			found += 1
 		end
-		orb.Part.Color = discovered and r.Color or Color3.fromRGB(15, 15, 25)
-		orb.Part.Material = discovered and Enum.Material.Neon or Enum.Material.SmoothPlastic
-		orb.Label.Text = discovered and r.Name or "???"
-		orb.Label.TextColor3 = discovered and r.Color or Color3.fromRGB(150, 150, 170)
+		if pl then
+			pl.Column.Transparency = galleryBuilt and 0 or 1
+			pl.Column.CanCollide = galleryBuilt
+			pl.Orb.Transparency = galleryBuilt and 0 or 1
+			pl.Orb.Color = discovered and r.Color or Color3.fromRGB(30, 30, 45)
+			pl.Orb.Material = discovered and Enum.Material.Neon or Enum.Material.SmoothPlastic
+			pl.Light.Enabled = galleryBuilt and discovered
+			pl.Gui.Enabled = galleryBuilt
+			pl.Label.Text = discovered and r.Name or "???"
+			pl.Label.TextColor3 = discovered and r.Color or Color3.fromRGB(150, 150, 170)
+		end
 	end
-	if data then
-		extras.Title.Text = ("COMET INDEX  %d/%d  (%d%%)"):format(found, #Config.Rarities, math.floor(found / #Config.Rarities * 100))
-	else
-		extras.Title.Text = "COMET INDEX"
+	if galleryBuilt then
+		setGallerySign(plot, ("COMET INDEX  %d/%d"):format(found, #Config.Rarities))
 	end
 end
 
@@ -1984,6 +2022,8 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 	local data = profile.Data
+	-- Saves from before the expanding base: count everything up to their progress as built
+	BaseBuild.Migrate(data)
 
 	-- Offline earnings
 	if data.LastOnline > 0 then

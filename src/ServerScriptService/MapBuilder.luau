@@ -1,7 +1,8 @@
 -- MapBuilder (ModuleScript in ServerScriptService)
 -- v2: builds the whole world from code for 10-player servers:
 --   * a layered central crater (rock spires, lava cracks, a glowing impact core)
---   * 10 observatory plots in a wide ring, each fenced with a gate and a lit path
+--   * 10 observatory lots in a wide ring (90 x 90, bare slabs that grow as players buy
+--     BaseBuild stages), each with a path to the crater
 --   * the Starport lobby hub (spawn plaza, kiosks, leaderboard slots, Comet Index wall)
 --   * themed zones between plots, a perimeter cliff wall and a sky with a ringed planet
 -- The game only relies on the named parts this module returns, so builds can be
@@ -12,16 +13,17 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage:WaitForChild("Config"))
+local BaseBuild = require(script.Parent:WaitForChild("BaseBuild"))
 
 local MapBuilder = {}
 
 local ARENA_RADIUS = 85
 local PLOT_DISTANCE = 250
-local PLOT_SIZE = 64
+local PLOT_SIZE = 90 -- expanding observatory lot (BaseBuild)
 local WORLD_RADIUS = 540
 
 local HUB_ANGLE = math.rad(360 / 20) -- halfway between plot 1 and plot 2
-local HUB_DISTANCE = 165
+local HUB_DISTANCE = 145 -- pulled in so the 90-stud lots clear it
 local HUB_RADIUS = 42
 
 local PLOT_COLORS = {
@@ -372,7 +374,7 @@ local function buildZones(map: Instance, rng: Random, plotAngles: { number })
 		if angleGap(mid, HUB_ANGLE) > math.rad(6) then -- the hub sector has its own build
 			local theme = themes[((i - 1) % #themes) + 1]
 			for _ = 1, 14 do
-				local a = mid + rng:NextNumber(-0.11, 0.11)
+				local a = mid + rng:NextNumber(-0.07, 0.07) -- stay clear of the 90-stud lots
 				local r = rng:NextNumber(115, 300)
 				local pos = polar(a, r, 0)
 				if theme == "Crystal" then
@@ -389,12 +391,12 @@ local function buildZones(map: Instance, rng: Random, plotAngles: { number })
 	-- Scattered boulders and small craters across the plains
 	for _ = 1, 40 do
 		local a = rng:NextNumber(0, math.pi * 2)
-		local r = rng:NextNumber(300, WORLD_RADIUS - 40)
+		local r = rng:NextNumber(315, WORLD_RADIUS - 40)
 		boulder(zones, polar(a, r, 0), rng, 1)
 	end
 	for _ = 1, 10 do
 		local a = rng:NextNumber(0, math.pi * 2)
-		local r = rng:NextNumber(310, WORLD_RADIUS - 60)
+		local r = rng:NextNumber(330, WORLD_RADIUS - 60)
 		local s = rng:NextNumber(14, 30)
 		deco({
 			Name = "SmallCrater",
@@ -680,145 +682,59 @@ local function buildPlot(plotsFolder: Instance, index: number, angle: number)
 
 	local color = PLOT_COLORS[((index - 1) % #PLOT_COLORS) + 1]
 
+	-- Stage 0 of the expanding observatory: a bare slab with one pad and the deposit.
+	-- Everything else is bought piece by piece (BaseBuild stages, built by GameServer).
 	local floor = part({
 		Name = "Floor",
 		Size = Vector3.new(PLOT_SIZE, 1, PLOT_SIZE),
 		CFrame = origin * CFrame.new(0, 0.5, 0),
-		Color = color,
-		Material = Enum.Material.SmoothPlastic,
+		Color = BaseBuild.Palette.Floor,
+		Material = Enum.Material.Slate,
 		Parent = model,
 	})
 	model.PrimaryPart = floor
 
-	-- Back wall
-	part({
-		Name = "Wall",
-		Size = Vector3.new(PLOT_SIZE, 6, 2),
-		CFrame = origin * CFrame.new(0, 4, half - 1),
-		Color = color:Lerp(Color3.new(0, 0, 0), 0.4),
-		Material = Enum.Material.Brick,
-		Parent = model,
-	})
-
-	-- Side fences (posts and rails) and a front fence with a gate gap
-	local fenceColor = color:Lerp(Color3.new(0, 0, 0), 0.5)
-	local function fenceRun(from: Vector3, to: Vector3)
-		local dir = to - from
-		local len = dir.Magnitude
-		local steps = math.max(1, math.floor(len / 8))
-		for s = 0, steps do
-			local p = from + dir * (s / steps)
-			deco({ Name = "FencePost", CanCollide = true, Size = Vector3.new(0.8, 4, 0.8), CFrame = origin * CFrame.new(p + Vector3.new(0, 3, 0)), Color = fenceColor, Material = Enum.Material.Metal, Parent = model })
-		end
-		local mid = (from + to) / 2
-		deco({
-			Name = "FenceRail",
-			CanCollide = true,
-			Size = Vector3.new(0.4, 0.4, len),
-			CFrame = origin * CFrame.lookAt(mid + Vector3.new(0, 4.4, 0), to + Vector3.new(0, 4.4, 0)),
-			Color = color,
-			Material = Enum.Material.Neon,
-			Parent = model,
-		})
-	end
-	fenceRun(Vector3.new(-half + 0.5, 0, half - 2), Vector3.new(-half + 0.5, 0, -half + 0.5))
-	fenceRun(Vector3.new(half - 0.5, 0, half - 2), Vector3.new(half - 0.5, 0, -half + 0.5))
-	fenceRun(Vector3.new(-half + 0.5, 0, -half + 0.5), Vector3.new(-9, 0, -half + 0.5))
-	fenceRun(Vector3.new(9, 0, -half + 0.5), Vector3.new(half - 0.5, 0, -half + 0.5))
-
-	-- Gate arch at the front
-	for _, x in { -8, 8 } do
-		part({ Name = "GatePillar", Size = Vector3.new(2, 14, 2), CFrame = origin * CFrame.new(x, 7.5, -half + 0.5), Color = Color3.fromRGB(225, 225, 235), Material = Enum.Material.SmoothPlastic, Parent = model })
-	end
-	glow({ Name = "GateArch", Size = Vector3.new(18, 1.2, 2.2), CFrame = origin * CFrame.new(0, 14.6, -half + 0.5), Color = color, Parent = model })
-	for _, x in { -8, 8 } do
-		local bulb = glow({ Name = "GateLamp", Shape = Enum.PartType.Ball, Size = Vector3.new(1.6, 1.6, 1.6), CFrame = origin * CFrame.new(x, 15.8, -half + 0.5), Color = Color3.fromRGB(255, 220, 150), Parent = model })
-		local l = Instance.new("PointLight")
-		l.Color = bulb.Color
-		l.Range = 16
-		l.Brightness = 1
-		l.Parent = bulb
-	end
-
-	-- Observatory tower, dome, band and telescope in the back corner
-	local towerXZ = Vector3.new(half - 7, 0, half - 7)
-	part({
-		Name = "Tower",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(18, 9, 9),
-		CFrame = origin * CFrame.new(towerXZ + Vector3.new(0, 9, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = Color3.fromRGB(220, 220, 230),
-		Material = Enum.Material.SmoothPlastic,
-		Parent = model,
-	})
-	part({
-		Name = "Dome",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(12, 12, 12),
-		CFrame = origin * CFrame.new(towerXZ + Vector3.new(0, 18, 0)),
-		Color = Color3.fromRGB(235, 235, 245),
-		Material = Enum.Material.Metal,
-		Parent = model,
-	})
-	glow({
-		Name = "DomeBand",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.6, 12.3, 12.3),
-		CFrame = origin * CFrame.new(towerXZ + Vector3.new(0, 18, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = color,
-		Parent = model,
-	})
-	part({
-		Name = "Telescope",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(12, 2.2, 2.2),
-		-- points toward the crater (-Z) and tilts 35 degrees up
-		CFrame = origin * CFrame.new(towerXZ + Vector3.new(0, 21.4, -4.8))
-			* CFrame.Angles(0, math.rad(90), 0) * CFrame.Angles(0, 0, math.rad(35)),
-		Color = Color3.fromRGB(60, 60, 80),
-		Material = Enum.Material.Metal,
-		Parent = model,
-	})
-
-	-- Glowing trim around the floor
+	-- Low curb in the plot colour (not neon) so each lot reads as its own
 	for _, side in { { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 } } do
 		local sx, sz = side[1], side[2]
-		glow({
+		part({
 			Name = "Trim",
-			Size = sx == 0 and Vector3.new(PLOT_SIZE, 0.3, 0.8) or Vector3.new(0.8, 0.3, PLOT_SIZE),
-			CFrame = origin * CFrame.new(sx * (half - 0.4), 1.15, sz * (half - 0.4)),
+			Size = sx == 0 and Vector3.new(PLOT_SIZE, 0.5, 1) or Vector3.new(1, 0.5, PLOT_SIZE),
+			CFrame = origin * CFrame.new(sx * (half - 0.5), 1.25, sz * (half - 0.5)),
 			Color = color,
+			Material = Enum.Material.SmoothPlastic,
 			Parent = model,
 		})
 	end
 
-	-- Glowing path from the gate to the crater rim, with lamps every few tiles
+	-- Path from the lot to the crater rim: plain slate tiles, a lamp pair every few tiles
 	local pathStart = half + 4
 	local pathEnd = PLOT_DISTANCE - ARENA_RADIUS - 8
 	local n = 0
 	for d = pathStart, pathEnd, 7 do
 		n += 1
-		glow({
-			Name = "PathLight",
-			Size = Vector3.new(2.6, 0.15, 2.6),
+		deco({
+			Name = "PathTile",
+			Size = Vector3.new(4, 0.15, 4),
 			CFrame = origin * CFrame.new(0, 0.08, -d),
-			Color = color,
-			Transparency = 0.25,
+			Color = BaseBuild.Palette.Path,
+			Material = Enum.Material.Slate,
 			Parent = model,
 		})
-		if n % 5 == 0 then
+		if n % 4 == 0 then
 			for _, x in { -5, 5 } do
-				deco({ Name = "PathPost", Size = Vector3.new(0.5, 3, 0.5), CFrame = origin * CFrame.new(x, 1.5, -d), Color = Color3.fromRGB(60, 60, 80), Material = Enum.Material.Metal, Parent = model })
-				glow({ Name = "PathBulb", Shape = Enum.PartType.Ball, Size = Vector3.new(0.9, 0.9, 0.9), CFrame = origin * CFrame.new(x, 3.2, -d), Color = color, Parent = model })
+				deco({ Name = "PathPost", Size = Vector3.new(0.5, 3, 0.5), CFrame = origin * CFrame.new(x, 1.5, -d), Color = BaseBuild.Palette.Dark, Material = Enum.Material.Metal, Parent = model })
+				glow({ Name = "PathBulb", Shape = Enum.PartType.Ball, Size = Vector3.new(0.8, 0.8, 0.8), CFrame = origin * CFrame.new(x, 3.2, -d), Color = Color3.fromRGB(255, 225, 160), Parent = model })
 			end
 		end
 	end
 
+	local dp = BaseBuild.DEPOSIT
 	local deposit = part({
 		Name = "Deposit",
 		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.4, 14, 14),
-		CFrame = origin * CFrame.new(0, 1.2, -half + 10) * CFrame.Angles(0, 0, math.rad(90)),
+		Size = Vector3.new(0.4, 12, 12),
+		CFrame = origin * CFrame.new(dp.X, 1.2, dp.Z) * CFrame.Angles(0, 0, math.rad(90)),
 		Color = Color3.fromRGB(120, 255, 255),
 		Material = Enum.Material.Neon,
 		Transparency = 0.3,
@@ -832,29 +748,29 @@ local function buildPlot(plotsFolder: Instance, index: number, angle: number)
 	depositLight.Brightness = 1.5
 	depositLight.Parent = deposit
 
-	-- Pads: up to 3 rows of 4 behind the deposit (leaves the back corners free for upgrade machinery)
+	-- Pads: the 3 x 4 west yard grid. Locked pads are hidden until bought.
 	local pads = {}
 	for i = 1, Config.MaxPads do
-		local row = (i - 1) // 4
-		local col = (i - 1) % 4
+		local p = BaseBuild.PadPositions[i]
 		local pad = part({
 			Name = "Pad" .. i,
 			Shape = Enum.PartType.Cylinder,
 			Size = Vector3.new(1, 8, 8),
-			CFrame = origin * CFrame.new(-24 + col * 12, 1.5, -2 + row * 11) * CFrame.Angles(0, 0, math.rad(90)),
+			CFrame = origin * CFrame.new(p.X, 1.9, p.Z) * CFrame.Angles(0, 0, math.rad(90)),
 			Color = Color3.fromRGB(230, 230, 240),
 			Material = Enum.Material.Metal,
+			Transparency = i == 1 and 0 or 1,
+			CanCollide = i == 1,
 			Parent = model,
 		})
-		local lockLabel = billboard(pad, "LOCKED", UDim2.fromOffset(90, 26), Vector3.new(0, 2.5, 0), 60)
-		lockLabel.Name = "LockLabel"
 		pads[i] = pad
 	end
 
+	local sp = BaseBuild.SIGN
 	local signAnchor = part({
 		Name = "SignAnchor",
 		Size = Vector3.new(1, 1, 1),
-		CFrame = origin * CFrame.new(0, 20, -half + 0.5),
+		CFrame = origin * CFrame.new(sp.X, sp.Y, sp.Z),
 		Transparency = 1,
 		CanCollide = false,
 		CanQuery = false,
@@ -866,7 +782,7 @@ local function buildPlot(plotsFolder: Instance, index: number, angle: number)
 	local shield = part({
 		Name = "ShieldBubble",
 		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(PLOT_SIZE * 1.15, PLOT_SIZE * 1.15, PLOT_SIZE * 1.15),
+		Size = Vector3.new(BaseBuild.SHIELD_SIZE, BaseBuild.SHIELD_SIZE, BaseBuild.SHIELD_SIZE),
 		CFrame = origin,
 		Color = Color3.fromRGB(110, 200, 255),
 		Material = Enum.Material.ForceField,
@@ -882,7 +798,7 @@ local function buildPlot(plotsFolder: Instance, index: number, angle: number)
 	visuals.Name = "PlacedComets"
 	visuals.Parent = model
 
-	-- Phase 2 hooks: upgrade visuals and customization will build into these
+	-- Bought base pieces (BaseBuild stages) are built into this folder
 	local upgradeFolder = Instance.new("Folder")
 	upgradeFolder.Name = "UpgradeVisuals"
 	upgradeFolder.Parent = model
@@ -898,7 +814,7 @@ local function buildPlot(plotsFolder: Instance, index: number, angle: number)
 		Shield = shield,
 		Visuals = visuals,
 		UpgradeVisuals = upgradeFolder,
-		Spawn = origin * CFrame.new(0, 4, -half + 18),
+		Spawn = origin * CFrame.new(0, 4, -half + 6),
 	}
 end
 
