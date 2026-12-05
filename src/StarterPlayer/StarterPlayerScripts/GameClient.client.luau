@@ -248,7 +248,13 @@ local playButton = button(musicPanel, "❚❚", UDim2.fromOffset(84, 40), UDim2.
 local nextButton = button(musicPanel, "▶▶", UDim2.fromOffset(70, 40), UDim2.fromOffset(178, 70), COLORS.Panel)
 
 -- Each track: { Id = "rbxassetid://...", Name = "...", Artist = "...", Icon = "rbxassetid://..." (optional) }
-local tracks = Config.Audio.Music
+-- shuffled once per join (mikey: "shuffle the songs at random"); previous/next walk this order
+local tracks = table.clone(Config.Audio.Music)
+local shuffleRng = Random.new()
+for i = #tracks, 2, -1 do
+	local j = shuffleRng:NextInteger(1, i)
+	tracks[i], tracks[j] = tracks[j], tracks[i]
+end
 local trackIndex = 1
 local musicPaused = false
 
