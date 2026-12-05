@@ -416,7 +416,7 @@ local DOME_TEMPLATES = game:GetService("ServerStorage"):FindFirstChild("DomeMesh
 local function domeTierFor(telescopeLevel: number): number
 	if telescopeLevel >= 9 then
 		return 3
-	elseif telescopeLevel >= 5 then
+	elseif telescopeLevel >= 7 then
 		return 2
 	end
 	return 1
@@ -439,10 +439,12 @@ local function setDomeTier(plot, tier: number?): boolean
 	local dome = template:Clone()
 	dome.Name = "Dome"
 	dome:SetAttribute("Tier", tier)
-	dome:SetAttribute("Height", template.Size.Y)
-	-- base sits on top of the tower, opening faces the crater (-Z)
+	dome.Size = template.Size * (BaseBuild.DOME_DIAMETER / math.max(template.Size.X, template.Size.Z))
+	dome.CanCollide = false -- the stair comes up inside the dome
+	dome:SetAttribute("Height", dome.Size.Y)
+	-- base sits on the rotunda roof, opening faces the crater (-Z)
 	local t = BaseBuild.TOWER
-	dome.CFrame = plot.Origin * CFrame.new(t.X, BaseBuild.TOWER_TOP + template.Size.Y / 2, t.Z)
+	dome.CFrame = plot.Origin * CFrame.new(t.X, BaseBuild.TOWER_TOP + dome.Size.Y / 2, t.Z)
 	if current then
 		dome.Color = current.Color
 		dome.Material = current.Material
@@ -849,6 +851,11 @@ function renderPlot(player: Player)
 			local comet = makeComet(rarityName)
 			comet.CFrame = CFrame.new(pad.Position + Vector3.new(0, 3, 0))
 			comet:SetAttribute("State", "Placed")
+			-- Placed comets glow with neon only: lights are budgeted at 2-3 per base
+			local glowLight = comet:FindFirstChildOfClass("PointLight")
+			if glowLight then
+				glowLight:Destroy()
+			end
 			-- Smaller, short-range labels so a full base doesn't stack text over itself
 			local tag = comet:FindFirstChildOfClass("BillboardGui")
 			if tag then
@@ -903,11 +910,21 @@ local function accentColor(plot): Color3
 end
 
 local function makePiece(plot, spec, folder: Instance): BasePart
-	local p = Instance.new("Part")
+	local p = Instance.new(spec.Class or "Part") :: Part
 	p.Name = spec.Name
 	p.Anchored = true
 	p.TopSurface = Enum.SurfaceType.Smooth
 	p.BottomSurface = Enum.SurfaceType.Smooth
+	if spec.HD then
+		-- extras the client hides when High Detail is off
+		local hd = folder:FindFirstChild("HighDetail")
+		if not hd then
+			hd = Instance.new("Folder")
+			hd.Name = "HighDetail"
+			hd.Parent = folder
+		end
+		folder = hd
+	end
 	if spec.Shape then
 		p.Shape = spec.Shape
 	end
@@ -966,19 +983,27 @@ function renderBase(player: Player, animate: boolean?)
 	builtPieces[plot.Index] = have
 	local want = {}
 	local newParts = {}
+	local function add(key: string, specs)
+		want[key] = true
+		if not have[key] then
+			local list = {}
+			for _, spec in specs() do
+				local p = makePiece(plot, spec, plot.UpgradeVisuals)
+				table.insert(list, p)
+				table.insert(newParts, p)
+			end
+			have[key] = list
+		end
+	end
 	for _, stage in BaseBuild.Stages do
 		for step = 1, BaseBuild.Progress(data, stage) do
-			local key = stage.Id .. ":" .. step
-			want[key] = true
-			if not have[key] then
-				local list = {}
-				for _, spec in stage.Build(step) do
-					local p = makePiece(plot, spec, plot.UpgradeVisuals)
-					table.insert(list, p)
-					table.insert(newParts, p)
-				end
-				have[key] = list
-			end
+			add(stage.Id .. ":" .. step, function()
+				return stage.Build(step)
+			end)
+		end
+		-- the next building stands in scaffolding until it's bought
+		if BaseBuild.ShowScaffold(data, stage) then
+			add(stage.Id .. ":scaffold", stage.Scaffold)
 		end
 	end
 	for key, list in have do
@@ -990,8 +1015,8 @@ function renderBase(player: Player, animate: boolean?)
 		end
 	end
 
-	-- The dome goes on once the tower shell is built
-	local towerBuilt = BaseBuild.Progress(data, BaseBuild.ById.Tower) > 0
+	-- The dome goes on once the dome stage is built
+	local towerBuilt = BaseBuild.Progress(data, BaseBuild.ById[BaseBuild.DOME_STAGE]) > 0
 	local tier = towerBuilt and domeTierFor(upLevel(data, "Telescope")) or nil
 	local oldDome = plot.Model:FindFirstChild("Dome")
 	local oldTier = oldDome and oldDome:GetAttribute("Tier")
@@ -1700,7 +1725,7 @@ Request.OnServerEvent:Connect(handleRequest)
 -- Tycoon buy buttons (the next 1-3 BaseBuild stages) and the Comet Index gallery
 -------------------------------------------------------------------------------
 
-local MAX_BUTTONS = 3
+local MAX_BUTTONS = 4 -- the next 3 steps, plus Rebirth when it's available
 local BUTTON_READY = Color3.fromRGB(70, 220, 110)
 local BUTTON_IDLE = Color3.fromRGB(96, 100, 120)
 local BUTTON_REBIRTH = Color3.fromRGB(170, 100, 255)
@@ -1918,7 +1943,7 @@ function refreshBaseExtras(player: Player?, emptyPlot)
 	local profile = player and PlayerData.Get(player)
 	local data = profile and profile.Data
 
-	local stages = data and BaseBuild.ActiveStages(data, MAX_BUTTONS) or {}
+	local stages = data and BaseBuild.ActiveStages(data, 3) or {}
 	for i, b in extras.Buttons do
 		local stage = stages[i]
 		b.Stage = stage
@@ -1926,7 +1951,7 @@ function refreshBaseExtras(player: Player?, emptyPlot)
 		if stage and data then
 			local spot = BaseBuild.Spots[stage.Spot]
 			-- turned so the price on the top face reads upright when walking in from the crater
-			local cf = plot.Origin * CFrame.new(spot.X, BaseBuild.FLOOR + 0.3, spot.Z) * CFrame.Angles(0, math.rad(90), 0)
+			local cf = plot.Origin * CFrame.new(spot.X, spot.Y + 0.3, spot.Z) * CFrame.Angles(0, math.rad(90), 0)
 			if pad.CFrame ~= cf then
 				pad.CFrame = cf
 			end
@@ -1951,7 +1976,7 @@ function refreshBaseExtras(player: Player?, emptyPlot)
 		end
 	end
 
-	local galleryBuilt = data ~= nil and BaseBuild.Progress(data, BaseBuild.ById.Gallery) > 0
+	local galleryBuilt = data ~= nil and BaseBuild.Progress(data, BaseBuild.ById[BaseBuild.INDEX_STAGE]) > 0
 	local found = 0
 	for _, r in Config.Rarities do
 		local pl = extras.Plinths[r.Name]
@@ -1963,11 +1988,11 @@ function refreshBaseExtras(player: Player?, emptyPlot)
 			pl.Column.Transparency = galleryBuilt and 0 or 1
 			pl.Column.CanCollide = galleryBuilt
 			pl.Orb.Transparency = galleryBuilt and 0 or 1
-			pl.Orb.Color = discovered and r.Color or Color3.fromRGB(30, 30, 45)
+			pl.Orb.Color = discovered and r.Color or Color3.fromRGB(110, 112, 125)
 			pl.Orb.Material = discovered and Enum.Material.Neon or Enum.Material.SmoothPlastic
-			pl.Light.Enabled = galleryBuilt and discovered
+			pl.Light.Enabled = false -- neon is enough; lights are budgeted at 2-3 per base
 			pl.Gui.Enabled = galleryBuilt
-			pl.Label.Text = discovered and r.Name or "???"
+			pl.Label.Text = discovered and (r.Name .. " comet") or "Undiscovered"
 			pl.Label.TextColor3 = discovered and r.Color or Color3.fromRGB(150, 150, 170)
 		end
 	end

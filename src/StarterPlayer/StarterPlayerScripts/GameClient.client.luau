@@ -745,6 +745,7 @@ local function defaultHighDetail(): boolean
 end
 
 local detailConn: RBXScriptConnection? = nil
+local plotDetailConn: RBXScriptConnection? = nil
 local function setPartDetail(inst: Instance, on: boolean)
 	if inst:IsA("BasePart") then
 		inst.LocalTransparencyModifier = on and 0 or 1
@@ -770,6 +771,23 @@ local function applyHighDetail(on: boolean)
 		-- StreamingEnabled: parts stream in later, so apply to them too
 		detailConn = zones.DescendantAdded:Connect(function(d)
 			setPartDetail(d, highDetailOn)
+		end)
+	end
+	-- Observatory extras (railings, pipes, doors) live in each base's HighDetail folder
+	local plots = Workspace:FindFirstChild("Plots")
+	if plots then
+		for _, d in plots:GetDescendants() do
+			if d:IsA("BasePart") and d:FindFirstAncestor("HighDetail") then
+				setPartDetail(d, on)
+			end
+		end
+		if plotDetailConn then
+			plotDetailConn:Disconnect()
+		end
+		plotDetailConn = plots.DescendantAdded:Connect(function(d)
+			if d:IsA("BasePart") and d:FindFirstAncestor("HighDetail") then
+				setPartDetail(d, highDetailOn)
+			end
 		end)
 	end
 	local ember = map and map:FindFirstChild("EmberSource")

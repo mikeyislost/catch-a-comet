@@ -1,165 +1,202 @@
 -- BaseBuild (ModuleScript in ServerScriptService)
--- The expanding tycoon observatory (Eli's design plan, 2026-12-04, greybox pass).
--- 47 ordered build stages. Each stage knows its buy-button spot, price or the system
--- levels it covers, its prerequisite, and the greybox pieces it adds. GameServer
--- decides what is built from saved data; this module describes and answers queries.
+-- Expanding observatory v2: the whole base is the observatory (Eli's v2 plan, 2026-12-05,
+-- docs/design/expanding-observatory-v2-plan.md). Greybox pass with the hybrid intake (option A).
 --
--- Plot-local coordinates: x = right, z = back, -Z faces the crater. The lot is 90 x 90
--- and the floor's top surface is at y = 1.
+-- 76 ordered steps: 11 buildings (B1..B11), every pad / Speed / upgrade level as its own
+-- step, then Rebirth. Each step knows its buy-button spot, price or upgrade level, its
+-- prerequisite (the latest building before it) and the greybox pieces it adds. Buildings
+-- also have a scaffold set that shows while they are the next thing to build and is
+-- replaced by the finished pieces when bought. GameServer decides what is built from saved
+-- data; this module only describes and answers queries.
+--
+-- Plot-local coordinates: x = right, z = back, -Z faces the crater. The lot is 180 x 180,
+-- its slab top is y = 1 (FLOOR). The B1 foundation (144 x 144) raises the building ground to
+-- y = 1.5 (GROUND); Eli's "Y" heights are measured from GROUND.
 --
 -- Stage kinds:
 --   Build   - bought once for Price (saved in data.Built[Id])
 --   Pad     - comet pad N (data.Pads >= N)
---   System  - levels From..To of an existing upgrade; each level adds Build(step)
+--   System  - one level of an existing upgrade (Speed, Telescope, Refinery, ...)
 --   Rebirth - the portal and button appear once the player can rebirth
 
 local BaseBuild = {}
 
 local RGB = Color3.fromRGB
 local UP = CFrame.Angles(0, 0, math.rad(90)) -- turns a cylinder's X axis upright
+local CYL = Enum.PartType.Cylinder
+local BALL = Enum.PartType.Ball
 
 BaseBuild.Palette = {
-	Floor = RGB(58, 62, 90), -- dark violet-blue slate
-	Metal = RGB(200, 204, 216), -- cool light-grey shell
-	Dark = RGB(46, 50, 70), -- charcoal-blue structure
-	Path = RGB(84, 88, 116),
+	Floor = RGB(58, 62, 90), -- the lot slab (dark violet-blue slate)
+	Concrete = RGB(178, 168, 150), -- warm concrete foundations
+	Plaster = RGB(236, 232, 222), -- off-white walls and panels
+	Steel = RGB(58, 62, 74), -- dark steel ribs, frames, beams
+	Metal = RGB(200, 204, 216), -- light machinery
+	Dark = RGB(46, 50, 70),
+	Copper = RGB(184, 115, 70),
+	Path = RGB(96, 98, 110),
 	Glass = RGB(170, 210, 240),
 	Fluid = RGB(235, 190, 80),
+	Scaffold = RGB(240, 176, 40), -- construction yellow
+	Survey = RGB(255, 120, 40), -- survey stakes and string
 	Warn = RGB(230, 70, 70),
+	ShieldBlue = RGB(110, 200, 255),
 	Purple = RGB(170, 100, 255),
 	-- "Accent" is resolved by GameServer to the plot's trim colour (cosmetics recolour it)
 }
 
 local FLOOR = 1 -- top of the lot slab
+local G = 1.5 -- top of the B1 foundation: the building's ground floor
+local U = G + 22 -- upper floor (gallery, Planetarium)
+local R = G + 48 -- roof deck; the dome sits on it
 BaseBuild.FLOOR = FLOOR
-BaseBuild.CORE = Vector3.new(18, 0, 13) -- observatory core deck centre (22 x 22)
-BaseBuild.TOWER = Vector3.new(18, 0, 16) -- tower centre; the dome mesh sits on top
-BaseBuild.DECK_TOP = 3
-BaseBuild.TOWER_TOP = 14
--- The lot is 180 x 180 since 2026-12-05 (7 players). The stages below are still the 90-stud
--- greybox, sitting in the middle, until Eli's v2 whole-building plan replaces them.
+BaseBuild.GROUND = G
+BaseBuild.UPPER = U
+BaseBuild.ROOF = R
+
+-- Rotunda (main hall): regular octagon, apothem 26, centre (0, 7)
+local RC = Vector3.new(0, 0, 7)
+local APO = 26
+-- The dome mesh sits on the roof deck at the rotunda centre, scaled to this diameter
+BaseBuild.TOWER = RC
+BaseBuild.TOWER_TOP = R
+BaseBuild.DOME_DIAMETER = 40
+BaseBuild.DOME_STAGE = "B11" -- the dome appears once this is built
+BaseBuild.INDEX_STAGE = "B9" -- the Comet Index (Planetarium) shows once this is built
+
 BaseBuild.DEPOSIT = Vector3.new(0, 0, -78) -- at the front of the lot, so the carry from the crater is short
-BaseBuild.SIGN = Vector3.new(0, 30, -88)
+BaseBuild.SIGN = Vector3.new(0, G + 26, -29) -- owner sign, over the foyer roof
 BaseBuild.SHIELD_SIZE = 260 -- ShieldBubble diameter, covers the 180 x 180 lot
 
--- Comet pads: 3 x 4 grid in the west yard, Pad1 nearest the deposit
+-- Comet pads (hybrid intake, option A). Pad1-4 sit on the open-sky apron; Pad5-12 under the
+-- canopy. Eli's canopy columns were x = -18, -6, 6, 18, which left only 4 studs of aisle;
+-- they are at +-8 / +-20 here so the centre aisle stays 8 wide.
 BaseBuild.PadPositions = {
-	Vector3.new(-12, 0, -22), Vector3.new(-24, 0, -22), Vector3.new(-36, 0, -22),
-	Vector3.new(-12, 0, -10), Vector3.new(-24, 0, -10), Vector3.new(-36, 0, -10),
-	Vector3.new(-12, 0, 2), Vector3.new(-24, 0, 2), Vector3.new(-36, 0, 2),
-	Vector3.new(-12, 0, 14), Vector3.new(-24, 0, 14), Vector3.new(-36, 0, 14),
+	Vector3.new(-8, 0, -62), Vector3.new(8, 0, -62), Vector3.new(-8, 0, -52), Vector3.new(8, 0, -52),
+	Vector3.new(-20, 0, -42), Vector3.new(-8, 0, -42), Vector3.new(8, 0, -42), Vector3.new(20, 0, -42),
+	Vector3.new(-20, 0, -32), Vector3.new(-8, 0, -32), Vector3.new(8, 0, -32), Vector3.new(20, 0, -32),
 }
 
--- Buy-button spots: open floor next to what each button builds. Stages of the same
--- system share a spot (they are never shown together because of their prerequisites).
+-- Buy-button spots: x, top surface y, z. Kept off the centre aisle and the stair, because
+-- walking onto an affordable button buys it.
 BaseBuild.Spots = {
-	Vector3.new(-10, 0, -34), -- 1 front, left of the deposit (Speed)
-	Vector3.new(-22, 0, -34), -- 2 front yard
-	Vector3.new(-34, 0, -34), -- 3 front yard corner
-	Vector3.new(10, 0, -34), -- 4 front, right of the deposit
-	Vector3.new(22, 0, -34), -- 5 front right
-	Vector3.new(0, 0, -24), -- 6 centre aisle
-	Vector3.new(0, 0, -14), -- 7 centre aisle
-	Vector3.new(0, 0, -4), -- 8 centre aisle
-	Vector3.new(0, 0, 6), -- 9 centre aisle, by the core deck
-	Vector3.new(0, 0, 16), -- 10 centre aisle, telescope side
-	Vector3.new(12, 0, -22), -- 11 east field
-	Vector3.new(22, 0, -22), -- 12 east field, by the shield generator
-	Vector3.new(14, 0, -8), -- 13 in front of the core deck
-	Vector3.new(22, 0, -4), -- 14 in front of the core deck
-	Vector3.new(37, 0, 10), -- 15 by the vault
-	Vector3.new(37, 0, 20), -- 16 by the refinery
-	Vector3.new(-12, 0, 26), -- 17 back yard, by the gallery
-	Vector3.new(-24, 0, 26), -- 18 back yard
-	Vector3.new(-36, 0, 26), -- 19 back yard
-	Vector3.new(-14, 0, 38), -- 20 back yard, by the portal
+	S = Vector3.new(-10, G, -22), -- Speed: in the foyer
+	T = Vector3.new(-12, G, 24), -- Telescope: back of the rotunda
+	R = Vector3.new(42, G, -6), -- Refinery: inside the east wing
+	V = Vector3.new(-42, G, -6), -- Vault: inside the west wing
+	U = Vector3.new(50, G, 34), -- Uplink + Tractor: control room
+	Sh = Vector3.new(62, G, -64), -- Shield: front right, toward the SE pylon
+	Al = Vector3.new(-56, G, -58), -- Alarm: front left, by the turrets
+	B1 = Vector3.new(12, FLOOR, -70), -- before the foundation exists
+	B2 = Vector3.new(-24, G, -54),
+	B3 = Vector3.new(12, G, -22),
+	B4 = Vector3.new(12, G, -8),
+	B5 = Vector3.new(-12, G, -4),
+	B6 = Vector3.new(-14, G, 12),
+	B7 = Vector3.new(54, G, -4),
+	B8 = Vector3.new(-54, G, -4),
+	B9 = Vector3.new(-40, G, 24),
+	B10 = Vector3.new(30, G, 23),
+	B11 = Vector3.new(8, G, 26),
+	Rebirth = Vector3.new(30, FLOOR, -77),
 }
+for i, p in BaseBuild.PadPositions do
+	BaseBuild.Spots["P" .. i] = Vector3.new(p.X, G, p.Z) -- a pad's button sits where the pad will appear
+end
 
--- Comet Index gallery plinths (two rows of three), shown once the Gallery is built
-BaseBuild.PlinthPositions = {
-	Vector3.new(1, 0, 32), Vector3.new(7, 0, 32), Vector3.new(13, 0, 32),
-	Vector3.new(1, 0, 37), Vector3.new(7, 0, 37), Vector3.new(13, 0, 37),
-}
-BaseBuild.GALLERY_FLOOR = 2.2
+-- Comet Index: six alcove plinths around the upper-floor Planetarium (centre (-49, 48)).
+-- The gap at about -32 degrees is the walkway in from the bridge door.
+BaseBuild.PlinthPositions = {}
+for _, deg in { 30, 90, 150, 210, 270, 330 } do
+	local a = math.rad(deg + 30)
+	table.insert(BaseBuild.PlinthPositions, Vector3.new(-49 + math.cos(a) * 13, 0, 48 + math.sin(a) * 13))
+end
+BaseBuild.GALLERY_FLOOR = U
 
 -- Piece spec helpers -------------------------------------------------------------
 
-local function P(name: string, size: Vector3, x: number, y: number, z: number, o: { [string]: any }?)
+local function PC(name: string, size: Vector3, cf: CFrame, o: { [string]: any }?)
 	local opts = o or {}
 	return {
 		Name = name,
 		Size = size,
-		CF = CFrame.new(x, y, z) * (opts.Rot or CFrame.identity),
-		Color = opts.Color or "Metal",
+		CF = cf,
+		Color = opts.Color or "Plaster",
 		Material = opts.Material,
 		Shape = opts.Shape,
+		Class = opts.Class,
 		Transparency = opts.Transparency,
 		Collide = opts.Collide,
 		Light = opts.Light,
+		HD = opts.HD,
 	}
+end
+
+local function P(name: string, size: Vector3, x: number, y: number, z: number, o: { [string]: any }?)
+	local opts = o or {}
+	return PC(name, size, CFrame.new(x, y, z) * (opts.Rot or CFrame.identity), opts)
 end
 
 -- Upright cylinder: base at y, given height and diameter
 local function Cyl(name: string, height: number, diameter: number, x: number, base: number, z: number, o: { [string]: any }?)
 	local opts = o or {}
-	opts.Shape = Enum.PartType.Cylinder
+	opts.Shape = CYL
 	opts.Rot = (opts.Rot or CFrame.identity) * UP
 	return P(name, Vector3.new(height, diameter, diameter), x, base + height / 2, z, opts)
 end
 
 local function Ball(name: string, d: number, x: number, y: number, z: number, o: { [string]: any }?)
 	local opts = o or {}
-	opts.Shape = Enum.PartType.Ball
+	opts.Shape = BALL
 	return P(name, Vector3.new(d, d, d), x, y, z, opts)
 end
 
--- Floor slab sitting on the lot: top surface at FLOOR + t
-local function Slab(name: string, w: number, d: number, x: number, z: number, t: number?, o: { [string]: any }?)
+-- Solid box from (x0, z0) to (x1, z1), base y to top y
+local function Box(name: string, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, o: { [string]: any }?)
 	local opts = o or {}
-	opts.Color = opts.Color or "Floor"
-	opts.Material = opts.Material or Enum.Material.Slate
-	opts.Collide = true
-	local th = t or 1
-	return P(name, Vector3.new(w, th, d), x, FLOOR + th / 2, z, opts)
+	if opts.Collide == nil then
+		opts.Collide = true
+	end
+	return P(name, Vector3.new(math.abs(x1 - x0), y1 - y0, math.abs(z1 - z0)), (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, opts)
 end
 
--- Wall standing on `base`; rotY 90 runs it along z
-local function Wall(name: string, w: number, h: number, thick: number, x: number, z: number, base: number, rotY: number?, o: { [string]: any }?)
+-- 1-thick slab whose top surface is at `top`
+local function Slab(name: string, x0: number, x1: number, z0: number, z1: number, top: number, o: { [string]: any }?)
 	local opts = o or {}
-	opts.Color = opts.Color or "Metal"
-	opts.Material = opts.Material or Enum.Material.SmoothPlastic
+	opts.Color = opts.Color or "Concrete"
+	opts.Material = opts.Material or Enum.Material.Concrete
+	return Box(name, x0, x1, z0, z1, top - 1, top, opts)
+end
+
+-- A straight wall from a to b (plot-local x/z), base..top, with an optional doorway
+-- {centre offset from the wall's middle, width, height}
+local function Wall(name: string, ax: number, az: number, bx: number, bz: number, base: number, top: number, door: { number }?, o: { [string]: any }?)
+	local opts = o or {}
 	opts.Collide = true
-	opts.Rot = CFrame.Angles(0, math.rad(rotY or 0), 0)
-	return P(name, Vector3.new(w, h, thick), x, base + h / 2, z, opts)
+	local a = Vector3.new(ax, 0, az)
+	local b = Vector3.new(bx, 0, bz)
+	local len = (b - a).Magnitude
+	local mid = (a + b) / 2
+	local along = (b - a).Unit
+	local cf = CFrame.lookAt(mid, mid + Vector3.yAxis:Cross(along)) -- local X runs from a to b
+	local h = top - base
+	local list = {}
+	local function seg(nm, x0: number, x1: number, y0: number, y1: number)
+		if x1 - x0 > 0.05 and y1 - y0 > 0.05 then
+			table.insert(list, PC(nm, Vector3.new(x1 - x0, y1 - y0, 1), cf * CFrame.new((x0 + x1) / 2, (y0 + y1) / 2, 0), opts))
+		end
+	end
+	if door then
+		local dc, dw, dh = door[1], door[2], door[3]
+		seg(name, -len / 2, dc - dw / 2, base, top)
+		seg(name, dc + dw / 2, len / 2, base, top)
+		seg(name .. "Lintel", dc - dw / 2, dc + dw / 2, base + dh, top)
+	else
+		seg(name, -len / 2, len / 2, base, top)
+	end
+	return list, h
 end
 
-local function glass(transparency: number?)
-	return { Color = "Glass", Material = Enum.Material.Glass, Transparency = transparency or 0.45 }
-end
-
-local C = BaseBuild.CORE
-local T = BaseBuild.TOWER
-local TOP = BaseBuild.TOWER_TOP
-local DECK = BaseBuild.DECK_TOP
-
--- Telescope tube on the core deck, pointing at the crater (-Z) and tilted 35 degrees up
-local TELE_CF = CFrame.new(C.X, DECK + 4.5, 5) * CFrame.Angles(0, math.rad(90), 0) * CFrame.Angles(0, 0, math.rad(35))
-local TELE_DIR = TELE_CF.RightVector
-BaseBuild.TELESCOPE_CF = TELE_CF
-
--- Refinery tank grid (6 tanks) on the refinery floor (x 26..44, z 28..44, top y = 2)
-local TANKS = {
-	Vector3.new(30, 0, 32), Vector3.new(35, 0, 32), Vector3.new(40, 0, 32),
-	Vector3.new(30, 0, 39), Vector3.new(35, 0, 39), Vector3.new(40, 0, 39),
-}
-local function tank(i: number)
-	local p = TANKS[i]
-	return {
-		Cyl("RefineryTank", 7, 4, p.X, 2, p.Z, glass()),
-		Cyl("RefineryFluid", 5, 3.2, p.X, 2.2, p.Z, { Color = "Fluid" }),
-		Cyl("RefineryCap", 0.6, 4.4, p.X, 9, p.Z, { Color = "Dark" }),
-	}
-end
 local function concat(...)
 	local out = {}
 	for _, list in { ... } do
@@ -170,297 +207,680 @@ local function concat(...)
 	return out
 end
 
--- Speed: one painted sprint stripe per level along the centre aisle
-local function speedStripe(level: number)
-	local z = -24 + (level - 1) * 5.2
-	return P("SpeedStripe", Vector3.new(1.2, 0.08, 3.6), -4.5, FLOOR + 0.14, z, { Color = "Accent", Material = level >= 10 and Enum.Material.Neon or Enum.Material.SmoothPlastic })
-end
-local function speedStage(id, name, spot, from, to, prereq)
-	return { Id = id, Name = name, Spot = spot, Kind = "System", System = "Speed", From = from, To = to, Prereq = prereq, Build = function(step)
-		return { speedStripe(from + step - 1) }
-	end }
+-- Rotunda helpers: the 8 face directions (outward normals) and vertex directions
+local DIRS = {
+	S = Vector3.new(0, 0, -1), SE = Vector3.new(1, 0, -1).Unit, E = Vector3.new(1, 0, 0), NE = Vector3.new(1, 0, 1).Unit,
+	N = Vector3.new(0, 0, 1), NW = Vector3.new(-1, 0, 1).Unit, W = Vector3.new(-1, 0, 0), SW = Vector3.new(-1, 0, -1).Unit,
+}
+local FACE_ORDER = { "S", "SE", "E", "NE", "N", "NW", "W", "SW" }
+local FACE_W = 2 * APO * math.tan(math.rad(22.5)) + 0.6 -- 22.1, overlapping a little at the corners
+
+-- One rotunda face, base..top, optionally with a centred doorway {width, height}
+local function rotundaFace(name: string, dir: string, base: number, top: number, door: { number }?, o: { [string]: any }?)
+	local n = DIRS[dir]
+	local c = RC + n * (APO - 0.5)
+	local right = Vector3.yAxis:Cross(n) -- along the face
+	local a = c - right * FACE_W / 2
+	local b = c + right * FACE_W / 2
+	return (Wall(name, a.X, a.Z, b.X, b.Z, base, top, door and { 0, door[1], door[2] } or nil, o))
 end
 
-local function padStage(n: number, spot: number, prereq: string?)
-	local pos = BaseBuild.PadPositions[n]
+-- A flat right-triangle slab (WedgePart laid flat), right angle at (cx, cz), legs of length
+-- L running along sx (x) and sz (z); top surface at `top`
+local function flatTriangle(name: string, cx: number, cz: number, sx: number, sz: number, L: number, top: number, o: { [string]: any }?)
+	local opts = o or {}
+	opts.Class = "WedgePart"
+	opts.Collide = true
+	local up = Vector3.yAxis
+	local dirU, dirV
+	if sx == sz then
+		dirU = Vector3.new(sx, 0, 0)
+		dirV = Vector3.new(0, 0, -sz)
+	else
+		dirU = Vector3.new(0, 0, sz)
+		dirV = Vector3.new(-sx, 0, 0)
+	end
+	local corner = Vector3.new(cx, top - 0.5, cz)
+	local centre = corner + dirU * (L / 2) - dirV * (L / 2)
+	return PC(name, Vector3.new(1, L, L), CFrame.fromMatrix(centre, up, dirU, dirV), opts)
+end
+
+-- Octagonal floor plate of the rotunda (top at `top`), leaving the stair core open
+local STAIR = { x0 = 7, x1 = 21, z0 = 0, z1 = 14 }
+local function rotundaFloor(name: string, top: number, o: { [string]: any }?)
+	local a = APO - 0.5
+	local h = a * math.tan(math.rad(22.5))
+	local cz = RC.Z
+	local function op()
+		local t = table.clone(o or {})
+		t.Color = t.Color or "Concrete"
+		t.Material = t.Material or Enum.Material.Concrete
+		return t
+	end
+	local list = {
+		Slab(name, -a, STAIR.x0, cz - h, cz + h, top, op()),
+		Slab(name, STAIR.x1, a, cz - h, cz + h, top, op()),
+		Slab(name, STAIR.x0, STAIR.x1, STAIR.z1, cz + h, top, op()),
+		Slab(name, STAIR.x0, STAIR.x1, cz - h, STAIR.z0, top, op()),
+		Slab(name, -h, h, cz + h, cz + a, top, op()),
+		Slab(name, -h, h, cz - a, cz - h, top, op()),
+	}
+	for _, s in { { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } } do
+		table.insert(list, flatTriangle(name, s[1] * h, cz + s[2] * h, s[1], s[2], a - h, top, op()))
+	end
+	return list
+end
+
+-- Construction: scaffold frame around a section and a small crane ------------------
+
+local function scaffold(cx: number, cz: number, w: number, d: number, base: number, h: number)
+	local o = function()
+		return { Color = "Scaffold", Material = Enum.Material.Metal }
+	end
+	local list = {}
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			table.insert(list, P("ScaffoldPole", Vector3.new(0.5, h, 0.5), cx + sx * w / 2, base + h / 2, cz + sz * d / 2, o()))
+		end
+	end
+	local fz = cz - d / 2 - 1
+	table.insert(list, P("ScaffoldBoard", Vector3.new(w, 0.3, 1.6), cx, base + h / 2, fz, o()))
+	table.insert(list, P("ScaffoldBoard", Vector3.new(w, 0.3, 1.6), cx, base + h, fz, o()))
+	for _, seg in { { cx - w / 2, cx }, { cx, cx + w / 2 } } do
+		local a = Vector3.new(seg[1], base, fz)
+		local b = Vector3.new(seg[2], base + h, fz)
+		table.insert(list, PC("ScaffoldBrace", Vector3.new(0.3, 0.3, (b - a).Magnitude), CFrame.lookAt((a + b) / 2, b), o()))
+	end
+	return list
+end
+
+local function crane(x: number, z: number, h: number, tx: number, tz: number)
+	local o = function()
+		return { Color = "Scaffold", Material = Enum.Material.Metal }
+	end
+	local top = G + h
+	local dir = Vector3.new(tx - x, 0, tz - z)
+	local L = math.min(dir.Magnitude, 40)
+	local root = CFrame.lookAt(Vector3.new(x, top + 1, z), Vector3.new(tx, top + 1, tz))
+	local tip = root * CFrame.new(0, 0, -L)
 	return {
-		Id = "Pad" .. n,
-		Name = "Comet Pad " .. n,
-		Spot = spot,
-		Kind = "Pad",
-		Pad = n,
-		Prereq = prereq,
-		Build = function()
-			return { Slab("YardTile", 11.6, 11.6, pos.X, pos.Z, 0.3, { Color = "Path" }) }
-		end,
+		P("CraneMast", Vector3.new(2, h, 2), x, G + h / 2, z, o()),
+		PC("CraneJib", Vector3.new(1.5, 1.5, L), root * CFrame.new(0, 0, -L / 2), o()),
+		PC("CraneCounterJib", Vector3.new(1.5, 1.5, 12), root * CFrame.new(0, 0, 6), o()),
+		PC("CraneCab", Vector3.new(3, 3, 3), root * CFrame.new(0, -2.5, -2), { Color = "Steel" }),
+		PC("CraneCable", Vector3.new(0.2, 14, 0.2), tip * CFrame.new(0, -7.5, 0), { Color = "Steel" }),
 	}
 end
 
-local function turret(x: number, z: number)
-	return {
-		Cyl("TurretBase", 4, 3.5, x, FLOOR, z, { Color = "Dark" }),
-		P("TurretHead", Vector3.new(3, 2, 3), x, FLOOR + 5, z, { Color = "Metal" }),
-	}
-end
+-- Machinery ------------------------------------------------------------------------
 
+-- Telescope on the rotunda floor (levels 1-5) and the big one in the dome (6-10). The tube
+-- points at the crater (-Z), tilted up.
 local function tilted(degrees: number)
 	return CFrame.Angles(0, math.rad(90), 0) * CFrame.Angles(0, 0, math.rad(degrees))
+end
+local HALL_TUBE = CFrame.new(RC.X, G + 13, RC.Z) * tilted(40)
+local DOME_TUBE = CFrame.new(RC.X, R + 13, RC.Z) * tilted(50)
+BaseBuild.TELESCOPE_CF = DOME_TUBE
+
+local function tank(name: string, x: number, z: number, h: number?, d: number?)
+	local hh, dd = h or 8, d or 4
+	return {
+		Cyl(name, hh, dd, x, G, z, { Color = "Metal", Collide = true }),
+		Cyl(name .. "Band", 0.6, dd + 0.4, x, G + hh * 0.7, z, { Color = "Accent" }),
+	}
+end
+
+local function vaultCell(x: number, z: number, doorSide: number)
+	return {
+		Box("VaultCell", x - 3, x + 3, z - 3, z + 3, G, G + 6, { Color = "Dark", Material = Enum.Material.DiamondPlate }),
+		P("VaultCellDoor", Vector3.new(0.4, 4, 4), x, G + 3, z + doorSide * 3.1, { Color = "Metal", Shape = CYL, Rot = CFrame.Angles(0, math.rad(90), 0) }),
+	}
+end
+
+local function pylonBase(x: number, z: number)
+	return {
+		Cyl("PylonBase", 2, 7, x, FLOOR, z, { Color = "Concrete", Material = Enum.Material.Concrete, Collide = true }),
+		Box("PylonColumn", x - 1.5, x + 1.5, z - 1.5, z + 1.5, FLOOR + 2, FLOOR + 16, { Color = "Steel", Material = Enum.Material.Metal }),
+	}
+end
+local PYLONS = { { -76, -76 }, { 76, -76 }, { -76, 76 }, { 76, 76 } } -- SW, SE (front), NW, NE
+
+local TURRETS = { { -44, -68 }, { 44, -68 }, { -74, -24 }, { 74, -24 } } -- front pair, side pair
+local function turretBase(x: number, z: number): number
+	return (math.abs(x) <= 72 and math.abs(z) <= 72) and G or FLOOR
+end
+local function turret(x: number, z: number)
+	local b = turretBase(x, z)
+	return {
+		Cyl("TurretBase", 4, 5, x, b, z, { Color = "Dark", Collide = true }),
+		P("TurretHead", Vector3.new(4, 3, 4), x, b + 5.5, z, { Color = "Metal" }),
+		P("TurretBarrel", Vector3.new(6, 1, 1), x - 0.7, b + 5.5, z - 5, { Color = "Steel", Shape = CYL, Rot = CFrame.Angles(0, math.rad(90), 0) }),
+	}
+end
+
+local function onTurrets(fn)
+	local list = {}
+	for _, t in TURRETS do
+		table.insert(list, fn(t[1], t[2], turretBase(t[1], t[2])))
+	end
+	return list
+end
+local function onPylons(fn)
+	local list = {}
+	for _, p in PYLONS do
+		table.insert(list, fn(p[1], p[2]))
+	end
+	return list
+end
+
+-- Speed: one chevron per level along the centre aisle, deposit to foyer
+local function speedChevron(level: number)
+	local z = -70 + (level - 1) * 4.4
+	return { P("SpeedChevron", Vector3.new(5, 0.08, 1.4), 0, G + 0.12, z, { Color = "Accent", Material = level >= 10 and Enum.Material.Neon or Enum.Material.SmoothPlastic }) }
+end
+
+-- Refinery machine spots (east wing) and vault cells (west wing)
+local REFINERY = {
+	{ 42, 15 }, { 48, 15 }, { 54, 15 }, { 60, 15 }, { 48, -13 }, { 54, -13 }, { 60, -13 }, { 64, -4 },
+}
+local VAULT = { { -44, 15, -1 }, { -52, 15, -1 }, { -60, 15, -1 }, { -52, -13, 1 }, { -60, -13, 1 } }
+
+-- Buildings -----------------------------------------------------------------------
+
+-- A wing (east = +1, west = -1): ground storey with a doorway facing the rotunda, a roof at
+-- the upper-floor level, a solid mezzanine block on top and a short connector corridor
+local function wing(prefix: string, side: number)
+	local x0, x1 = 36 * side, 68 * side
+	local inner, outer = 36.5 * side, 67.5 * side
+	local list = concat(
+		Wall(prefix .. "Wall", inner, -18, inner, 20, G, U, { (7 - 1), 8, 12 }), -- doorway centred at z = 7
+		Wall(prefix .. "Wall", outer, -18, outer, 20, G, U),
+		Wall(prefix .. "Wall", x0, -17.5, x1, -17.5, G, U),
+		Wall(prefix .. "Wall", x0, 19.5, x1, 19.5, G, U),
+		{
+			Slab(prefix .. "Roof", math.min(x0, x1), math.max(x0, x1), -18, 20, U, { Color = "Steel", Material = Enum.Material.Metal }),
+			Box(prefix .. "Mezzanine", math.min(44 * side, 68 * side), math.max(44 * side, 68 * side), -10, 20, U, U + 18, { Color = "Plaster" }),
+			P(prefix .. "MezzanineWindows", Vector3.new(20, 4, 0.4), 56 * side, U + 10, -10.3, { Color = "Glass", Material = Enum.Material.Glass, Transparency = 0.35 }),
+			-- connector from the rotunda's side doorway
+			Box(prefix .. "Connector", math.min(26 * side, 36 * side), math.max(26 * side, 36 * side), 2.5, 3.5, G, G + 13, { Color = "Plaster" }),
+			Box(prefix .. "Connector", math.min(26 * side, 36 * side), math.max(26 * side, 36 * side), 10.5, 11.5, G, G + 13, { Color = "Plaster" }),
+			Slab(prefix .. "ConnectorRoof", math.min(26 * side, 36 * side), math.max(26 * side, 36 * side), 2.5, 11.5, G + 13, { Color = "Steel", Material = Enum.Material.Metal }),
+		}
+	)
+	return list
+end
+
+local function bridgeToPlanetarium()
+	local n = DIRS.NW
+	local start = RC + n * APO
+	local len = (start.X - -28) / -n.X -- until it meets the Planetarium's east wall (x = -28)
+	local centre = start + n * (len / 2)
+	local cf = CFrame.lookAt(Vector3.new(centre.X, U - 0.5, centre.Z), Vector3.new(centre.X + n.X, U - 0.5, centre.Z + n.Z))
+	return {
+		PC("PlanetariumBridge", Vector3.new(8, 1, len + 2), cf, { Color = "Concrete", Material = Enum.Material.Concrete, Collide = true }),
+		PC("BridgeRail", Vector3.new(0.3, 1.2, len), cf * CFrame.new(-3.9, 1.1, 0), { Color = "Steel", HD = true }),
+		PC("BridgeRail", Vector3.new(0.3, 1.2, len), cf * CFrame.new(3.9, 1.1, 0), { Color = "Steel", HD = true }),
+	}
+end
+
+local function roofParapet()
+	local list = {}
+	for _, dir in FACE_ORDER do
+		for _, p in rotundaFace("RoofParapet", dir, R, R + 1.2, nil, { Color = "Steel", HD = true }) do
+			p.Collide = true
+			table.insert(list, p)
+		end
+	end
+	return list
+end
+
+-- Spiral ramp stair in the rotunda (x 7..21, z 0..14): 4 corner landings per lap, a ramp
+-- along each side. Lap 1 ground -> upper floor (22), lap 2 -> roof deck / dome room (48).
+local CORNERS = { { 9, 2 }, { 19, 2 }, { 19, 12 }, { 9, 12 } }
+local function stairCore()
+	local o = function()
+		return { Color = "Steel", Material = Enum.Material.Metal, Collide = true }
+	end
+	local list = { Box("StairColumn", 11, 17, 4, 10, G, R, { Color = "Plaster" }) }
+	local function ramp(a: Vector3, b: Vector3)
+		local mid = (a + b) / 2 - Vector3.new(0, 0.3, 0)
+		table.insert(list, PC("StairRamp", Vector3.new(4, 0.6, (b - a).Magnitude + 0.6), CFrame.lookAt(mid, mid + (b - a)), o()))
+	end
+	local function landing(c, top: number)
+		table.insert(list, Box("StairLanding", c[1] - 2, c[1] + 2, c[2] - 2, c[2] + 2, top - 0.6, top, o()))
+	end
+	local h = 0
+	for lap = 1, 2 do
+		local rise = lap == 1 and 22 / 4 or 26 / 4
+		for i = 1, 4 do
+			local a = CORNERS[i]
+			local b = CORNERS[i % 4 + 1]
+			local dx, dz = math.sign(b[1] - a[1]), math.sign(b[2] - a[2])
+			ramp(Vector3.new(a[1] + dx * 2, G + h, a[2] + dz * 2), Vector3.new(b[1] - dx * 2, G + h + rise, b[2] - dz * 2))
+			h += rise
+			landing(b, G + h)
+		end
+	end
+	return list
 end
 
 -- Stage definitions --------------------------------------------------------------
 
-BaseBuild.Stages = {
-	{ Id = "EntryDeck", Name = "Entry Deck", Spot = 4, Kind = "Build", Price = 100, Build = function()
-		return {
-			Slab("EntryDeck", 22, 4, 0, -43, 0.3, { Color = "Path" }),
-			Slab("Aisle", 6, 50, 0, -2, 0.1, { Color = "Path" }),
-			Cyl("EntryLampPost", 4, 0.5, -10, FLOOR, -43, { Color = "Dark" }),
-			Cyl("EntryLampPost", 4, 0.5, 10, FLOOR, -43, { Color = "Dark" }),
-			Ball("EntryLamp", 1, -10, FLOOR + 4.5, -43, { Color = RGB(255, 225, 160), Material = Enum.Material.Neon, Light = 12 }),
-			Ball("EntryLamp", 1, 10, FLOOR + 4.5, -43, { Color = RGB(255, 225, 160), Material = Enum.Material.Neon, Light = 12 }),
-		}
-	end },
-	padStage(2, 2, "EntryDeck"),
-	padStage(3, 3, "Pad2"),
-	speedStage("Speed1", "Speed I", 1, 1, 2, "Pad3"),
-	{ Id = "Plinth", Name = "Observatory Plinth", Spot = 9, Kind = "Build", Price = 650, Prereq = "Speed1", Build = function()
-		return {
-			Slab("CoreDeck", 22, 22, C.X, C.Z, DECK - FLOOR, { Color = "Dark", Material = Enum.Material.Concrete }),
-			P("CoreTrim", Vector3.new(22.2, 0.15, 0.5), C.X, DECK + 0.05, C.Z - 10.8, { Color = "Accent" }),
-			Wall("CoreStep", 6, 1, 3, C.X, C.Z - 12.5, FLOOR, 0, { Color = "Dark", Material = Enum.Material.Concrete }),
-		}
-	end },
-	{ Id = "Tele1", Name = "Telescope I", Spot = 10, Kind = "System", System = "Telescope", From = 1, To = 2, Prereq = "Plinth", Build = function(step)
-		if step == 1 then
-			return { Cyl("ScopePier", 3.5, 2.4, C.X, DECK, 5, { Color = "Dark" }) }
-		end
-		return { P("Telescope", Vector3.new(10, 2, 2), 0, 0, 0, { Rot = TELE_CF, Color = "Dark", Shape = Enum.PartType.Cylinder }) }
-	end },
-	padStage(4, 7, "Pad3"),
-	{ Id = "Tower", Name = "Tower Shell", Spot = 8, Kind = "Build", Price = 900, Prereq = "Tele1", Build = function()
-		return {
-			Cyl("TowerShell", TOP - DECK, 10, T.X, DECK, T.Z, { Color = "Metal", Collide = true }),
-			Cyl("TowerBase", 1, 11, T.X, DECK, T.Z, { Color = "Dark" }),
-			Wall("TowerDoor", 3, 5, 0.4, T.X, T.Z - 5, DECK, 0, { Color = "Dark" }),
-		}
-	end },
-	{ Id = "Ref1", Name = "Refinery I", Spot = 16, Kind = "System", System = "Refinery", From = 1, To = 2, Prereq = "Tower", Build = function(step)
-		if step == 1 then
-			return concat({ Slab("RefineryFloor", 18, 16, 35, 36, 1, { Color = "Dark", Material = Enum.Material.Concrete }) }, tank(1))
-		end
-		return concat(tank(2), { P("RefineryPipe", Vector3.new(5, 0.7, 0.7), 32.5, 7.5, 32, { Color = "Dark" }) })
-	end },
-	padStage(5, 6, "Pad4"),
-	speedStage("Speed2", "Speed II", 1, 3, 5, "Speed1"),
-	{ Id = "Tele2", Name = "Telescope II", Spot = 10, Kind = "System", System = "Telescope", From = 3, To = 4, Prereq = "Tele1", Build = function(step)
-		if step == 1 then
-			return { Cyl("ScopeMount", 1.4, 3.2, C.X, DECK + 3.4, 5, { Color = "Metal" }) }
-		end
-		return { P("LensHousing", Vector3.new(1.2, 3, 3), 0, 0, 0, { Rot = TELE_CF * CFrame.new(5, 0, 0), Color = "Metal", Shape = Enum.PartType.Cylinder }) }
-	end },
-	{ Id = "Stairs", Name = "Stairs & Catwalk", Spot = 14, Kind = "Build", Price = 1500, Prereq = "Tower", Build = function()
-		local list = {}
-		for i = 1, 6 do
-			local top = DECK + i * 1.2
-			table.insert(list, P("Stair", Vector3.new(4, 1, 2), 26, top - 0.5, 5 + i * 2, { Color = "Dark", Collide = true }))
-		end
-		local walkY = DECK + 7.2
-		table.insert(list, P("Landing", Vector3.new(4, 0.6, 5), 26, walkY - 0.3, 20.5, { Color = "Dark", Collide = true }))
-		table.insert(list, P("Catwalk", Vector3.new(18, 0.6, 3), 19, walkY - 0.3, 24.5, { Color = "Dark", Collide = true }))
-		table.insert(list, P("CatwalkRail", Vector3.new(18, 0.3, 0.3), 19, walkY + 1.2, 25.9, { Color = "Metal" }))
-		return list
-	end },
-	{ Id = "Tractor1", Name = "Tractor I", Spot = 13, Kind = "System", System = "Tractor", From = 1, To = 2, Prereq = "Stairs", Build = function(step)
-		if step == 1 then
-			return { Cyl("BeamMast", 5, 0.7, 26, DECK, 4, { Color = "Metal" }) }
-		end
-		return { Cyl("BeamCoil", 1, 1.6, 26, DECK + 2, 4, { Color = "Dark" }), Cyl("BeamCoil", 1, 1.6, 26, DECK + 3.6, 4, { Color = "Dark" }) }
-	end },
-	padStage(6, 7, "Pad5"),
-	{ Id = "Ref2", Name = "Refinery II", Spot = 16, Kind = "System", System = "Refinery", From = 3, To = 4, Prereq = "Ref1", Build = function(step)
-		if step == 1 then
-			return tank(3)
-		end
-		return concat(tank(4), { Cyl("SmokeStack", 12, 1.6, 43, 2, 43, { Color = "Dark" }) })
-	end },
-	{ Id = "Shield1", Name = "Shield I", Spot = 12, Kind = "System", System = "ShieldGen", From = 1, To = 1, Prereq = "Tower", Build = function()
-		return {
-			Slab("ShieldPlinth", 8, 8, 36, -22, 1.2, { Color = "Dark", Material = Enum.Material.Concrete }),
-			Cyl("ShieldCore", 4, 2, 36, 2.2, -22, { Color = "Metal" }),
-			Ball("ShieldLamp", 1.2, 36, 6.8, -22, { Color = RGB(110, 200, 255), Material = Enum.Material.Neon, Light = 10 }),
-		}
-	end },
-	padStage(7, 9, "Pad6"),
-	{ Id = "Tele3", Name = "Telescope III", Spot = 10, Kind = "System", System = "Telescope", From = 5, To = 6, Prereq = "Tele2", Build = function(step)
-		if step == 1 then
-			return { Cyl("UpperRing", 1, 11.2, T.X, TOP - 2, T.Z, { Color = "Dark" }) }
-		end
-		return { Cyl("UpperRingTrim", 0.3, 11.4, T.X, TOP - 0.3, T.Z, { Color = "Accent" }) }
-	end },
-	{ Id = "Gallery", Name = "Comet Index Gallery", Spot = 17, Kind = "Build", Price = 3000, Prereq = "Stairs", Build = function()
-		return {
-			Slab("GalleryFloor", 20, 14, 7, 35, 1.2, { Color = "Dark", Material = Enum.Material.Concrete }),
-			Wall("GalleryWall", 20, 8, 1, 7, 41.5, 2.2, 0),
-			Wall("GalleryWall", 14, 8, 1, -2.5, 35, 2.2, 90),
-			Wall("GalleryWall", 14, 8, 1, 16.5, 35, 2.2, 90),
-			P("GallerySign", Vector3.new(12, 2.4, 0.3), 7, 8, 40.85, { Color = "Dark" }),
-			P("GalleryTrim", Vector3.new(20.2, 0.3, 0.3), 7, 10.3, 41, { Color = "Accent" }),
-		}
-	end },
-	{ Id = "Vault1", Name = "Vault I", Spot = 15, Kind = "System", System = "Vault", From = 1, To = 2, Prereq = "Tower", Build = function(step)
-		if step == 1 then
-			local function dp()
-				return { Color = "Dark", Material = Enum.Material.DiamondPlate }
-			end
-			return {
-				Slab("VaultFloor", 14, 14, 34, -5, 1.2, { Color = "Dark", Material = Enum.Material.Concrete }),
-				Wall("VaultWall", 14, 7, 1, 34, 1.5, 2.2, 0, dp()),
-				Wall("VaultWall", 14, 7, 1, 40.5, -5, 2.2, 90, dp()),
-				Wall("VaultWall", 14, 7, 1, 34, -11.5, 2.2, 0, dp()),
-				Wall("VaultWall", 4, 7, 1, 27.5, -10, 2.2, 90, dp()),
-				Wall("VaultWall", 4, 7, 1, 27.5, 0, 2.2, 90, dp()),
-			}
-		end
-		return {
-			P("VaultDoor", Vector3.new(0.6, 6, 6), 27.3, 5.4, -5, { Color = "Metal", Shape = Enum.PartType.Cylinder }),
-			P("VaultLockRib", Vector3.new(0.3, 5, 0.4), 26.9, 5.4, -6.2, { Color = "Dark" }),
-			P("VaultLockRib", Vector3.new(0.3, 5, 0.4), 26.9, 5.4, -3.8, { Color = "Dark" }),
-		}
-	end },
-	padStage(8, 8, "Pad7"),
-	{ Id = "Alarm1", Name = "Alarm I", Spot = 3, Kind = "System", System = "Alarm", From = 1, To = 2, Prereq = "Shield1", Build = function(step)
-		if step == 1 then
-			return turret(-41, -41)
-		end
-		return { Cyl("TurretSensor", 1, 1, -41, FLOOR + 6, -41, { Color = "Warn", Material = Enum.Material.Neon }) }
-	end },
-	{ Id = "Ref3", Name = "Refinery III", Spot = 16, Kind = "System", System = "Refinery", From = 5, To = 6, Prereq = "Ref2", Build = function(step)
-		if step == 1 then
-			return {
-				P("RefineryRoof", Vector3.new(18, 0.6, 6), 35, 10, 32, { Color = "Dark" }),
-				P("OutputPipe", Vector3.new(0.9, 0.9, 8), 27, 7, 35, { Color = "Dark" }),
-			}
-		end
-		return concat(tank(5), tank(6))
-	end },
-	speedStage("Speed3", "Speed III", 1, 6, 8, "Speed2"),
-	{ Id = "Tractor2", Name = "Tractor II", Spot = 13, Kind = "System", System = "Tractor", From = 3, To = 4, Prereq = "Tractor1", Build = function(step)
-		if step == 1 then
-			return { P("BeamDish", Vector3.new(0.4, 4, 4), 26, DECK + 5.6, 4, { Color = "Metal", Shape = Enum.PartType.Cylinder, Rot = tilted(50) }) }
-		end
-		return { Cyl("SideCoil", 2, 1, 24, DECK, 3, { Color = "Dark" }), Cyl("SideCoil", 2, 1, 28, DECK, 3, { Color = "Dark" }) }
-	end },
-	padStage(9, 7, "Pad8"),
-	{ Id = "Facade", Name = "Upper Facade", Spot = 14, Kind = "Build", Price = 8000, Prereq = "Tele3", Build = function()
-		return {
-			Cyl("WindowBand", 2, 10.3, T.X, TOP - 5, T.Z, glass(0.2)),
-			P("ServiceBalcony", Vector3.new(8, 0.5, 3), T.X, TOP - 5.25, T.Z - 6.4, { Color = "Dark", Collide = true }),
-			P("BalconyRail", Vector3.new(8, 0.3, 0.3), T.X, TOP - 4.2, T.Z - 7.8, { Color = "Metal" }),
-		}
-	end },
-	{ Id = "Tele4", Name = "Telescope IV", Spot = 10, Kind = "System", System = "Telescope", From = 7, To = 8, Prereq = "Tele3", Build = function(step)
-		if step == 1 then
-			return { P("FocusRing", Vector3.new(0.6, 2.8, 2.8), 0, 0, 0, { Rot = TELE_CF * CFrame.new(-1, 0, 0), Color = "Metal", Shape = Enum.PartType.Cylinder }) }
-		end
-		return { P("FocusRing", Vector3.new(0.6, 2.8, 2.8), 0, 0, 0, { Rot = TELE_CF * CFrame.new(2, 0, 0), Color = "Accent", Shape = Enum.PartType.Cylinder }) }
-	end },
-	{ Id = "Shield2", Name = "Shield II", Spot = 12, Kind = "System", System = "ShieldGen", From = 2, To = 3, Prereq = "Shield1", Build = function(step)
-		if step == 1 then
-			return { Cyl("ShieldHousing", 2, 4, 36, 2.2, -22, { Color = "Dark" }) }
-		end
-		return { Cyl("ShieldRing", 0.4, 5, 36, 4.6, -22, { Color = "Metal" }), Cyl("ShieldRing", 0.4, 5, 36, 5.6, -22, { Color = "Metal" }) }
-	end },
-	{ Id = "Vault2", Name = "Vault II", Spot = 15, Kind = "System", System = "Vault", From = 3, To = 4, Prereq = "Vault1", Build = function(step)
-		if step == 1 then
-			return { P("VaultRack", Vector3.new(1, 5, 8), 39.4, 4.7, -5, { Color = "Metal" }), P("VaultRack", Vector3.new(8, 5, 1), 34, 4.7, 0.4, { Color = "Metal" }) }
-		end
-		return { P("VaultDoorHeavy", Vector3.new(0.8, 7, 7), 27.6, 5.6, -5, { Color = "Dark", Shape = Enum.PartType.Cylinder }) }
-	end },
-	padStage(10, 18, "Pad9"),
-	{ Id = "Ref4", Name = "Refinery IV", Spot = 16, Kind = "System", System = "Refinery", From = 7, To = 8, Prereq = "Ref3", Build = function(step)
-		if step == 1 then
-			return { Cyl("ExhaustStack", 16, 2, 27, 2, 43, { Color = "Dark" }) }
-		end
-		return { Cyl("Condenser", 3, 4, 35, 10.3, 32, { Color = "Metal" }), P("RoofDuct", Vector3.new(10, 1, 1), 35, 11, 35, { Color = "Dark" }) }
-	end },
-	{ Id = "Alarm2", Name = "Alarm II", Spot = 5, Kind = "System", System = "Alarm", From = 3, To = 4, Prereq = "Alarm1", Build = function(step)
-		if step == 1 then
-			return turret(41, -41)
-		end
-		return { Cyl("SensorMast", 6, 0.4, 41, FLOOR + 6, -41, { Color = "Metal" }) }
-	end },
-	{ Id = "Uplink1", Name = "Uplink I", Spot = 11, Kind = "System", System = "Uplink", From = 1, To = 1, Prereq = "Facade", Build = function()
-		return {
-			Cyl("UplinkMast", 6, 0.6, 10, DECK, 22, { Color = "Metal" }),
-			P("UplinkDish", Vector3.new(0.4, 5, 5), 10, DECK + 6.5, 22, { Color = "Metal", Shape = Enum.PartType.Cylinder, Rot = tilted(55) }),
-			P("UplinkConsole", Vector3.new(3, 2.5, 1.5), 10, DECK + 1.25, 19, { Color = "Dark" }),
-		}
-	end },
-	padStage(11, 19, "Pad10"),
-	speedStage("Speed4", "Speed IV", 1, 9, 10, "Speed3"),
-	{ Id = "Tractor3", Name = "Tractor III", Spot = 13, Kind = "System", System = "Tractor", From = 5, To = 5, Prereq = "Tractor2", Build = function()
-		return { P("BeamHalo", Vector3.new(0.3, 5, 5), 26, DECK + 7.5, 3, { Color = "Accent", Material = Enum.Material.Neon, Transparency = 0.3, Shape = Enum.PartType.Cylinder, Rot = tilted(50) }) }
-	end },
-	{ Id = "Tele5", Name = "Telescope V", Spot = 10, Kind = "System", System = "Telescope", From = 9, To = 10, Prereq = "Tele4", Build = function(step)
-		if step == 1 then
-			local lensPos = TELE_CF.Position + TELE_DIR * 5.8
-			return { Ball("GreatLens", 3.2, lensPos.X, lensPos.Y, lensPos.Z, glass(0.2)) }
-		end
-		return { Cyl("ShutterTrim", 0.3, 11.6, T.X, TOP, T.Z, { Color = "Accent" }) }
-	end },
-	{ Id = "Shield3", Name = "Shield III", Spot = 12, Kind = "System", System = "ShieldGen", From = 4, To = 5, Prereq = "Shield2", Build = function(step)
-		if step == 1 then
-			return { Cyl("ShieldCasing", 5, 4.6, 36, 2.2, -22, glass(0.5)) }
-		end
-		local list = {}
-		for i = 1, 3 do
-			local a = i * math.pi * 2 / 3
-			table.insert(list, P("ShieldStrut", Vector3.new(0.4, 6, 0.4), 36 + math.cos(a) * 3.2, 5.2, -22 + math.sin(a) * 3.2, { Color = "Dark" }))
-		end
-		return list
-	end },
-	{ Id = "Vault3", Name = "Vault III", Spot = 15, Kind = "System", System = "Vault", From = 5, To = 5, Prereq = "Vault2", Build = function()
-		return { P("VaultRoof", Vector3.new(14, 1, 14), 34, 9.7, -5, { Color = "Metal" }), P("VaultCrownTrim", Vector3.new(14.2, 0.3, 0.3), 34, 10.3, -12, { Color = "Accent" }) }
-	end },
-	padStage(12, 18, "Pad11"),
-	{ Id = "Ref5", Name = "Refinery V", Spot = 16, Kind = "System", System = "Refinery", From = 9, To = 10, Prereq = "Ref4", Build = function(step)
-		if step == 1 then
-			return { Cyl("ProcessingTower", 14, 5, 22, FLOOR, 38, { Color = "Metal" }) }
-		end
-		return { Cyl("ProcessingCap", 0.8, 5.6, 22, FLOOR + 14, 38, { Color = "Dark" }), Cyl("ExhaustCap", 0.8, 2.6, 27, 18, 43, { Color = "Dark" }) }
-	end },
-	{ Id = "Alarm3", Name = "Alarm III", Spot = 5, Kind = "System", System = "Alarm", From = 5, To = 5, Prereq = "Alarm2", Build = function()
-		return {
-			Cyl("WarningEmitter", 0.8, 0.8, -41, FLOOR + 7, -41, { Color = "Warn", Material = Enum.Material.Neon }),
-			Cyl("WarningEmitter", 0.8, 0.8, 41, FLOOR + 12, -41, { Color = "Warn", Material = Enum.Material.Neon }),
-		}
-	end },
-	{ Id = "Uplink2", Name = "Uplink II", Spot = 11, Kind = "System", System = "Uplink", From = 2, To = 2, Prereq = "Uplink1", Build = function()
-		return { P("Satellite", Vector3.new(1.6, 1.6, 2.4), T.X, TOP + 14, T.Z, { Color = "Metal" }), P("SolarPanel", Vector3.new(6, 0.15, 1.8), T.X, TOP + 14, T.Z, { Color = RGB(50, 90, 200), Material = Enum.Material.Glass }) }
-	end },
-	{ Id = "Uplink3", Name = "Uplink III", Spot = 11, Kind = "System", System = "Uplink", From = 3, To = 3, Prereq = "Uplink2", Build = function()
-		local list = {}
-		for _, dx in { -8, 8 } do
-			table.insert(list, P("Satellite", Vector3.new(1.6, 1.6, 2.4), T.X + dx, TOP + 11, T.Z, { Color = "Metal" }))
-			table.insert(list, P("SolarPanel", Vector3.new(6, 0.15, 1.8), T.X + dx, TOP + 11, T.Z, { Color = RGB(50, 90, 200), Material = Enum.Material.Glass }))
-		end
-		return list
-	end },
-	{ Id = "Rebirth", Name = "Rebirth", Spot = 20, Kind = "Rebirth", Prereq = "Gallery", Build = function()
-		return {
-			Slab("PortalFloor", 10, 6, -28, 41, 0.6, { Color = "Dark", Material = Enum.Material.Concrete }),
-			Wall("PortalFrame", 1, 8, 1, -32, 41, 1.6, 0, { Color = "Metal" }),
-			Wall("PortalFrame", 1, 8, 1, -24, 41, 1.6, 0, { Color = "Metal" }),
-			P("PortalLintel", Vector3.new(9, 1, 1), -28, 10.1, 41, { Color = "Metal" }),
-			P("PortalField", Vector3.new(7, 8, 0.3), -28, 5.6, 41, { Color = "Purple", Material = Enum.Material.Neon, Transparency = 0.45 }),
-		}
-	end },
-}
+local Stages = {}
+local lastBuild: string? = nil
 
+local function build(id: string, name: string, price: number, buildFn, scaffoldFn)
+	table.insert(Stages, { Id = id, Name = name, Spot = id, Kind = "Build", Price = price, Prereq = lastBuild, Build = buildFn, Scaffold = scaffoldFn })
+	lastBuild = id
+end
+local function level(system: string, label: string, lv: number, spot: string, piecesFn)
+	table.insert(Stages, {
+		Id = label:gsub(" ", "") .. lv,
+		Name = ("%s %d"):format(label, lv),
+		Spot = spot,
+		Kind = "System",
+		System = system,
+		From = lv,
+		To = lv,
+		Prereq = lastBuild,
+		Build = function()
+			return piecesFn()
+		end,
+	})
+end
+local function pad(n: number)
+	local p = BaseBuild.PadPositions[n]
+	table.insert(Stages, { Id = "Pad" .. n, Name = "Comet Pad " .. n, Spot = "P" .. n, Kind = "Pad", Pad = n, Prereq = lastBuild, Build = function()
+		return { Slab("PadFooting", p.X - 5, p.X + 5, p.Z - 5, p.Z + 5, G + 0.2) }
+	end })
+end
+local function speed(lv: number)
+	level("Speed", "Speed", lv, "S", function()
+		return speedChevron(lv)
+	end)
+end
+
+-- Telescope pieces per level
+local TELESCOPE = {
+	function()
+		return { Cyl("ScopePier", 9, 4, RC.X, G, RC.Z, { Color = "Dark", Collide = true }), P("ScopeMount", Vector3.new(3, 2, 3), RC.X, G + 10, RC.Z, { Color = "Metal" }) }
+	end,
+	function()
+		return { Cyl("TrackingRing", 0.6, 8, RC.X, G + 8.6, RC.Z, { Color = "Accent" }) }
+	end,
+	function()
+		return { PC("HallTelescope", Vector3.new(14, 2.6, 2.6), HALL_TUBE, { Color = "Plaster", Shape = CYL }) }
+	end,
+	function()
+		return { PC("DewShield", Vector3.new(3, 3.2, 3.2), HALL_TUBE * CFrame.new(8, 0, 0), { Color = "Dark", Shape = CYL }) }
+	end,
+	function()
+		return {
+			PC("HallLens", Vector3.new(0.3, 2.8, 2.8), HALL_TUBE * CFrame.new(9.6, 0, 0), { Color = "Glass", Material = Enum.Material.Glass, Transparency = 0.2, Shape = CYL }),
+			PC("HallTubeTrim", Vector3.new(0.6, 3, 3), HALL_TUBE * CFrame.new(-3, 0, 0), { Color = "Accent", Shape = CYL }),
+		}
+	end,
+	function()
+		return { PC("Counterweight", Vector3.new(3, 4, 4), DOME_TUBE * CFrame.new(-16.5, 0, 0), { Color = "Dark" }) }
+	end,
+	function()
+		return { PC("FinderScope", Vector3.new(10, 1.2, 1.2), DOME_TUBE * CFrame.new(2, 3.4, 0), { Color = "Metal", Shape = CYL }) }
+	end,
+	function()
+		return { PC("TubeRing", Vector3.new(0.8, 5.6, 5.6), DOME_TUBE * CFrame.new(6, 0, 0), { Color = "Accent", Shape = CYL }) }
+	end,
+	function()
+		return { PC("GreatLens", Vector3.new(0.4, 4.6, 4.6), DOME_TUBE * CFrame.new(15.2, 0, 0), { Color = "Glass", Material = Enum.Material.Glass, Transparency = 0.2, Shape = CYL }) }
+	end,
+	function()
+		return { Cyl("DomeTrim", 0.6, 41, RC.X, R, RC.Z, { Color = "Accent" }) }
+	end,
+}
+local function telescope(lv: number)
+	level("Telescope", "Telescope", lv, "T", TELESCOPE[lv])
+end
+
+local function refinery(lv: number)
+	level("Refinery", "Refinery", lv, "R", function()
+		if lv == 9 then
+			return { Cyl("ProcessingTower", 30, 6, 62, G, 6, { Color = "Metal", Collide = true }), Cyl("ProcessingCap", 1, 6.6, 62, G + 30, 6, { Color = "Accent" }) }
+		elseif lv == 10 then
+			return { Cyl("ExhaustStack", 34, 3, 65, G, -14, { Color = "Dark", Collide = true }), Cyl("ExhaustRing", 0.8, 3.8, 65, G + 33, -14, { Color = "Accent" }) }
+		end
+		local p = REFINERY[lv]
+		return tank("RefineryTank", p[1], p[2])
+	end)
+end
+
+local function vault(lv: number)
+	level("Vault", "Vault", lv, "V", function()
+		local c = VAULT[lv]
+		return vaultCell(c[1], c[2], c[3])
+	end)
+end
+
+local function shield(lv: number)
+	level("ShieldGen", "Shield", lv, "Sh", function()
+		if lv == 1 then
+			return concat(pylonBase(-76, -76), pylonBase(76, -76))
+		elseif lv == 2 then
+			return concat(pylonBase(-76, 76), pylonBase(76, 76))
+		elseif lv == 3 then
+			return onPylons(function(x, z)
+				return Cyl("PylonCoil", 1, 5.5, x, FLOOR + 10, z, { Color = "Copper", Material = Enum.Material.Metal })
+			end)
+		elseif lv == 4 then
+			return onPylons(function(x, z)
+				return Ball("PylonEmitter", 3, x, FLOOR + 17.5, z, { Color = "ShieldBlue", Material = Enum.Material.Neon })
+			end)
+		end
+		return onPylons(function(x, z)
+			return Cyl("PylonBand", 0.6, 3.8, x, FLOOR + 6, z, { Color = "Accent" })
+		end)
+	end)
+end
+
+local function alarm(lv: number)
+	level("Alarm", "Alarm", lv, "Al", function()
+		if lv == 1 then
+			return concat(turret(-44, -68), turret(44, -68))
+		elseif lv == 2 then
+			return concat(turret(-74, -24), turret(74, -24))
+		elseif lv == 3 then
+			return onTurrets(function(x, z, b)
+				return Ball("TurretSensor", 1.2, x, b + 7.6, z, { Color = "Warn", Material = Enum.Material.Neon })
+			end)
+		elseif lv == 4 then
+			return onTurrets(function(x, z, b)
+				return Box("TurretArmor", x - 3, x + 3, z - 3, z + 3, b, b + 2.5, { Color = "Dark", Material = Enum.Material.DiamondPlate })
+			end)
+		end
+		return onTurrets(function(x, z, b)
+			return P("TurretBarrel", Vector3.new(6, 1, 1), x + 0.7, b + 5.5, z - 5, { Color = "Steel", Shape = CYL, Rot = CFrame.Angles(0, math.rad(90), 0) })
+		end)
+	end)
+end
+
+local TRACTOR = { x = 36, z = 56 }
+local function tractor(lv: number)
+	level("Tractor", "Tractor", lv, "U", function()
+		local x, z = TRACTOR.x, TRACTOR.z
+		if lv == 1 then
+			return { Cyl("BeamMast", 12, 1.2, x, G, z, { Color = "Metal", Collide = true }), Cyl("BeamCoil", 1.2, 3, x, G + 4, z, { Color = "Dark" }) }
+		elseif lv == 2 then
+			return { Cyl("BeamCoil", 1.2, 3, x, G + 7, z, { Color = "Dark" }) }
+		elseif lv == 3 then
+			return { P("BeamDish", Vector3.new(0.4, 4, 4), x, G + 12.5, z, { Color = "Metal", Shape = CYL, Rot = tilted(50) }) }
+		elseif lv == 4 then
+			return { Cyl("BeamCoil", 1.2, 3, x, G + 10, z, { Color = "Dark" }) }
+		end
+		return { P("BeamHalo", Vector3.new(0.3, 5, 5), x, G + 14, z, { Color = "Accent", Material = Enum.Material.Neon, Transparency = 0.3, Shape = CYL, Rot = tilted(50) }) }
+	end)
+end
+
+local function uplink(lv: number)
+	level("Uplink", "Uplink", lv, "U", function()
+		if lv == 1 then
+			return {
+				Box("UplinkConsole", 38, 42, 29, 31, G, G + 3, { Color = "Dark" }),
+				P("UplinkScreen", Vector3.new(3.6, 1.6, 0.2), 40, G + 3.6, 29.3, { Color = "Accent", Material = Enum.Material.Neon }),
+			}
+		elseif lv == 2 then
+			return {
+				Cyl("GroundDishMast", 6, 1, 60, G, 40, { Color = "Metal", Collide = true }),
+				P("GroundDish", Vector3.new(0.6, 8, 8), 60, G + 7, 40, { Color = "Metal", Shape = CYL, Rot = tilted(55) }),
+			}
+		end
+		return {
+			P("UplinkDish", Vector3.new(1, 14, 14), 59, G + 59, 65, { Color = "Metal", Shape = CYL, Rot = tilted(60) }),
+			Cyl("DishFeed", 4, 0.8, 59, G + 55, 65, { Color = "Accent" }),
+		}
+	end)
+end
+
+-- The order below is Eli's unlock table (steps 1-76)
+
+build("B1", "Survey Foundation", 250, function()
+	local p1 = BaseBuild.PadPositions[1]
+	return {
+		Box("Foundation", -72, 72, -72, 72, FLOOR, G, { Color = "Concrete", Material = Enum.Material.Concrete }),
+		Box("Aisle", -3, 3, -72, -28, G, G + 0.08, { Color = "Path", Material = Enum.Material.Slate }),
+		Slab("PadFooting", p1.X - 5, p1.X + 5, p1.Z - 5, p1.Z + 5, G + 0.2),
+	}
+end, function()
+	-- stage 0: survey stakes and string marking out the building, a footing under Pad 1
+	local p1 = BaseBuild.PadPositions[1]
+	local list = { Slab("PadFooting", p1.X - 5, p1.X + 5, p1.Z - 5, p1.Z + 5, FLOOR + 0.4) }
+	for _, c in { { -72, -72 }, { 72, -72 }, { 72, 72 }, { -72, 72 }, { RC.X, RC.Z } } do
+		table.insert(list, P("SurveyStake", Vector3.new(0.4, 3, 0.4), c[1], FLOOR + 1.5, c[2], { Color = "Survey" }))
+	end
+	for _, s in { { 0, -72, 144, 0.1 }, { 0, 72, 144, 0.1 }, { -72, 0, 0.1, 144 }, { 72, 0, 0.1, 144 } } do
+		table.insert(list, P("SurveyString", Vector3.new(s[3], 0.1, s[4]), s[1], FLOOR + 2.6, s[2], { Color = "Survey" }))
+	end
+	return list
+end)
+pad(2)
+speed(1)
+build("B2", "Intake Frame", 650, function()
+	local list = {
+		Box("ApronFloor", -32, 32, -68, -48, G, G + 0.04, { Color = "Path", Material = Enum.Material.Concrete, Collide = false }),
+		Box("ApronCurb", -32.6, -32, -68, -48, G, G + 0.8, { Color = "Steel" }),
+		Box("ApronCurb", 32, 32.6, -68, -48, G, G + 0.8, { Color = "Steel" }),
+	}
+	for _, x in { -32, -14, 14, 32 } do
+		for _, z in { -48, -28.5 } do
+			table.insert(list, Box("CanopyColumn", x - 0.6, x + 0.6, z - 0.6, z + 0.6, G, G + 18, { Color = "Steel", Material = Enum.Material.Metal }))
+		end
+	end
+	table.insert(list, Box("CanopyBeam", -32.6, 32.6, -48.6, -47.4, G + 18, G + 19, { Color = "Steel", Material = Enum.Material.Metal }))
+	table.insert(list, Box("CanopyBeam", -32.6, 32.6, -29.1, -27.9, G + 18, G + 19, { Color = "Steel", Material = Enum.Material.Metal }))
+	table.insert(list, Box("CanopyBeam", -32.6, -31.4, -48, -28.5, G + 18, G + 19, { Color = "Steel", Material = Enum.Material.Metal }))
+	table.insert(list, Box("CanopyBeam", 31.4, 32.6, -48, -28.5, G + 18, G + 19, { Color = "Steel", Material = Enum.Material.Metal }))
+	return list
+end, function()
+	return scaffold(0, -48, 64, 20, G, 18)
+end)
+telescope(1)
+refinery(1)
+pad(3)
+speed(2)
+tractor(1)
+build("B3", "Foyer Shell", 1500, function()
+	return concat(
+		Wall("FoyerFront", -15, -27.5, 15, -27.5, G, G + 20, { 0, 8, 12 }),
+		Wall("FoyerSide", -14.5, -28, -14.5, -19, G, G + 20),
+		Wall("FoyerSide", 14.5, -28, 14.5, -19, G, G + 20),
+		{
+			Slab("FoyerRoof", -15, 15, -28, -19, G + 21, { Color = "Steel", Material = Enum.Material.Metal }),
+			P("FoyerSign", Vector3.new(14, 3, 0.5), 0, G + 16, -28.3, { Color = "Accent" }),
+			P("FoyerDoor", Vector3.new(0.4, 11, 4), -4.2, G + 5.5, -25.4, { Color = "Steel", HD = true }),
+			P("FoyerDoor", Vector3.new(0.4, 11, 4), 4.2, G + 5.5, -25.4, { Color = "Steel", HD = true }),
+			-- the canopy roof over the rear pads: plaster sides, a glass skylight over the aisle
+			Box("CanopyRoof", -32.6, -8, -48.6, -28, G + 19, G + 20, { Color = "Plaster" }),
+			Box("CanopyRoof", 8, 32.6, -48.6, -28, G + 19, G + 20, { Color = "Plaster" }),
+			Box("CanopySkylight", -8, 8, -48.6, -28, G + 19.2, G + 19.8, { Color = "Glass", Material = Enum.Material.Glass, Transparency = 0.4 }),
+		}
+	)
+end, function()
+	return scaffold(0, -23.5, 30, 9, G, 20)
+end)
+vault(1)
+shield(1)
+alarm(1)
+telescope(2)
+build("B4", "Rotunda Shell", 2500, function()
+	local list = {}
+	for _, dir in FACE_ORDER do
+		local door = (dir == "S" or dir == "E" or dir == "W") and { 8, 12 } or nil
+		for _, p in rotundaFace("RotundaWall", dir, G, U, door) do
+			table.insert(list, p)
+		end
+	end
+	-- dark steel ribs at the 8 corners, full height to the roof
+	local vr = APO / math.cos(math.rad(22.5)) - 0.6
+	for i = 0, 7 do
+		local a = math.rad(-67.5 + i * 45)
+		table.insert(list, Box("RotundaRib", RC.X + math.cos(a) * vr - 0.8, RC.X + math.cos(a) * vr + 0.8, RC.Z + math.sin(a) * vr - 0.8, RC.Z + math.sin(a) * vr + 0.8, G, R, { Color = "Steel", Material = Enum.Material.Metal }))
+	end
+	table.insert(list, Ball("HallLamp", 2, RC.X, U - 2.5, RC.Z, { Color = RGB(255, 230, 180), Material = Enum.Material.Neon, Light = 40 }))
+	return list
+end, function()
+	return concat(scaffold(RC.X, RC.Z, 52, 52, G, 22), crane(-40, -20, 60, RC.X, RC.Z))
+end)
+pad(4)
+speed(3)
+refinery(2)
+uplink(1)
+build("B5", "Stair and Gallery", 6000, function()
+	return concat(stairCore(), rotundaFloor("GalleryFloor", U))
+end, function()
+	return scaffold(14, 7, 14, 14, G, 44)
+end)
+vault(2)
+shield(2)
+telescope(3)
+tractor(2)
+build("B6", "Upper Floor Structure", 12000, function()
+	local list = {}
+	for _, dir in FACE_ORDER do
+		local opts = dir == "S" and { Color = "Glass", Material = Enum.Material.Glass, Transparency = 0.35 } or nil
+		local door = dir == "NW" and { 8, 12 } or nil -- to the Planetarium bridge
+		for _, p in rotundaFace(dir == "S" and "GalleryWindow" or "GalleryWall", dir, U, R, door, opts) do
+			table.insert(list, p)
+		end
+	end
+	return concat(list, rotundaFloor("RoofDeck", R, { Color = "Steel", Material = Enum.Material.Metal }), roofParapet())
+end, function()
+	return concat(scaffold(RC.X, RC.Z, 52, 52, U, 26), crane(-40, -20, 70, RC.X, RC.Z))
+end)
+pad(5)
+speed(4)
+refinery(3)
+alarm(2)
+build("B7", "Refinery Wing", 25000, function()
+	return concat(wing("Refinery", 1), {
+		P("RefineryPipe", Vector3.new(20, 0.8, 0.8), 52, G + 10, 15, { Color = "Steel", HD = true }),
+		P("RefineryPipe", Vector3.new(16, 0.8, 0.8), 56, G + 10, -13, { Color = "Steel", HD = true }),
+	})
+end, function()
+	return concat(scaffold(52, 1, 32, 38, G, 22), crane(52, -30, 40, 52, 1))
+end)
+vault(3)
+uplink(2)
+telescope(4)
+shield(3)
+build("B8", "Vault Wing", 35000, function()
+	return concat(wing("Vault", -1), {
+		P("VaultHeavyDoor", Vector3.new(0.8, 10, 10), -38.2, G + 5.5, -2, { Color = "Metal", Shape = CYL, Collide = true }),
+	})
+end, function()
+	return concat(scaffold(-52, 1, 32, 38, G, 22), crane(-52, -30, 40, -52, 1))
+end)
+pad(6)
+speed(5)
+refinery(4)
+tractor(3)
+build("B9", "Upper Planetarium", 50000, function()
+	local list = concat(
+		Wall("PlanetariumWall", -70, 28.5, -28, 28.5, U, U + 20),
+		Wall("PlanetariumWall", -70, 67.5, -28, 67.5, U, U + 20),
+		Wall("PlanetariumWall", -69.5, 28, -69.5, 68, U, U + 20),
+		Wall("PlanetariumWall", -28.5, 28, -28.5, 68, U, U + 20, { 35 - 48, 8, 12 }), -- door at z = 35
+		{
+			Slab("PlanetariumFloor", -70, -28, 28, 68, U, { Color = "Concrete" }),
+			Slab("PlanetariumRoof", -70, -28, 28, 68, U + 21, { Color = "Steel", Material = Enum.Material.Metal }),
+			Ball("PlanetariumDome", 30, -49, U + 21, 48, { Color = "Copper", Material = Enum.Material.Metal }),
+			P("GallerySign", Vector3.new(12, 2.4, 0.3), -49, U + 12, 66.8, { Color = "Dark" }),
+		},
+		bridgeToPlanetarium()
+	)
+	for _, c in { { -69, 29 }, { -29, 29 }, { -69, 67 }, { -29, 67 } } do
+		table.insert(list, Box("PlanetariumColumn", c[1] - 1, c[1] + 1, c[2] - 1, c[2] + 1, G, U - 1, { Color = "Steel", Material = Enum.Material.Metal }))
+	end
+	return list
+end, function()
+	return concat(scaffold(-49, 48, 42, 40, G, 42), crane(-20, 60, 60, -49, 48))
+end)
+telescope(5)
+alarm(3)
+shield(4)
+vault(4)
+build("B10", "Control Room and Dish Tower", 80000, function()
+	local list = concat(
+		Wall("ControlWall", 28, 26.5, 66, 26.5, G, U, { 34 - 47, 8, 12 }), -- door at x = 34
+		Wall("ControlWall", 28, 63.5, 66, 63.5, G, U),
+		Wall("ControlWall", 28.5, 26, 28.5, 64, G, U),
+		Wall("ControlWall", 65.5, 26, 65.5, 64, G, U),
+		{
+			Slab("ControlRoof", 28, 66, 26, 64, U, { Color = "Steel", Material = Enum.Material.Metal }),
+			Box("ControlDeck", 30, 56, 28, 50, U, U + 12, { Color = "Plaster" }),
+			P("ControlDeckWindows", Vector3.new(24, 4, 0.4), 43, U + 7, 27.8, { Color = "Glass", Material = Enum.Material.Glass, Transparency = 0.35 }),
+			Slab("DishTowerTop", 53, 65, 59, 71, G + 54.5, { Color = "Steel", Material = Enum.Material.Metal }),
+		}
+	)
+	for _, c in { { 54, 60 }, { 64, 60 }, { 54, 70 }, { 64, 70 } } do
+		table.insert(list, Box("DishTowerLeg", c[1] - 0.6, c[1] + 0.6, c[2] - 0.6, c[2] + 0.6, G, G + 54, { Color = "Steel", Material = Enum.Material.Metal }))
+	end
+	return list
+end, function()
+	return concat(scaffold(47, 45, 38, 38, G, 22), crane(18, 60, 50, 47, 45))
+end)
+pad(7)
+speed(6)
+refinery(5)
+uplink(3)
+build("B11", "Dome and Telescope", 150000, function()
+	return {
+		Cyl("DomeCollar", 1.5, 42, RC.X, R, RC.Z, { Color = "Steel", Material = Enum.Material.Metal }),
+		Cyl("GreatPier", 6, 6, RC.X, R, RC.Z, { Color = "Dark", Collide = true }),
+		P("GreatMount", Vector3.new(6, 4, 3), RC.X, R + 8, RC.Z, { Color = "Metal" }),
+		PC("GreatTelescope", Vector3.new(30, 5, 5), DOME_TUBE, { Color = "Plaster", Shape = CYL }),
+	}
+end, function()
+	return concat(scaffold(RC.X, RC.Z, 40, 40, R, 20), crane(-40, -20, 85, RC.X, RC.Z))
+end)
+telescope(6)
+tractor(4)
+alarm(4)
+vault(5)
+speed(7)
+refinery(6)
+shield(5)
+pad(8)
+telescope(7)
+alarm(5)
+speed(8)
+refinery(7)
+tractor(5)
+telescope(8)
+pad(9)
+speed(9)
+refinery(8)
+telescope(9)
+pad(10)
+speed(10)
+refinery(9)
+pad(11)
+pad(12)
+telescope(10)
+refinery(10)
+table.insert(Stages, { Id = "Rebirth", Name = "Rebirth", Spot = "Rebirth", Kind = "Rebirth", Prereq = lastBuild, Build = function()
+	local x, z = 30, -84
+	return {
+		Box("PortalFloor", x - 5, x + 5, z - 3, z + 3, FLOOR, FLOOR + 0.6, { Color = "Steel" }),
+		Box("PortalFrame", x - 4.5, x - 3.5, z - 0.5, z + 0.5, FLOOR + 0.6, FLOOR + 9.6, { Color = "Metal" }),
+		Box("PortalFrame", x + 3.5, x + 4.5, z - 0.5, z + 0.5, FLOOR + 0.6, FLOOR + 9.6, { Color = "Metal" }),
+		Box("PortalLintel", x - 4.5, x + 4.5, z - 0.5, z + 0.5, FLOOR + 9.6, FLOOR + 10.6, { Color = "Metal" }),
+		P("PortalField", Vector3.new(7, 9, 0.3), x, FLOOR + 5.1, z, { Color = "Purple", Material = Enum.Material.Neon, Transparency = 0.45 }),
+	}
+end })
+
+BaseBuild.Stages = Stages
 BaseBuild.ById = {}
-for i, stage in BaseBuild.Stages do
+for i, stage in Stages do
 	stage.Index = i
-	stage.Steps = stage.Kind == "System" and (stage.To - stage.From + 1) or 1
+	stage.Steps = 1
 	BaseBuild.ById[stage.Id] = stage
 end
 
@@ -478,7 +898,7 @@ function BaseBuild.SystemLevel(data, system: string): number
 	return (data.Upgrades and data.Upgrades[system]) or 0
 end
 
--- How many of the stage's steps are built (0..Steps)
+-- How many of the stage's steps are built (0 or 1)
 function BaseBuild.Progress(data, stage): number
 	if stage.Kind == "Build" then
 		return (data.Built and data.Built[stage.Id]) and 1 or 0
@@ -503,74 +923,62 @@ function BaseBuild.IsAvailable(data, stage): boolean
 	return pre == nil or BaseBuild.IsComplete(data, pre)
 end
 
+-- A building shows its scaffold while it is the next thing to build
+function BaseBuild.ShowScaffold(data, stage): boolean
+	return stage.Kind == "Build" and stage.Scaffold ~= nil and BaseBuild.Progress(data, stage) == 0 and BaseBuild.IsAvailable(data, stage)
+end
+
 -- The stage that covers a system's level (Speed/Telescope/...: level L; Pads: pad N)
-function BaseBuild.StageForLevel(system: string, level: number)
-	for _, stage in BaseBuild.Stages do
-		if system == "Pads" and stage.Kind == "Pad" and stage.Pad == level then
+function BaseBuild.StageForLevel(system: string, lv: number)
+	for _, stage in Stages do
+		if system == "Pads" and stage.Kind == "Pad" and stage.Pad == lv then
 			return stage
-		elseif stage.Kind == "System" and stage.System == system and level >= stage.From and level <= stage.To then
+		elseif stage.Kind == "System" and stage.System == system and lv >= stage.From and lv <= stage.To then
 			return stage
 		end
 	end
 	return nil
 end
 
--- The next buy buttons to show: the first `max` available, unfinished stages in build
--- order, never two on the same spot
+-- The next buy buttons to show: the first `max` available, unfinished stages in build order
+-- (never two on the same spot), plus the Rebirth button whenever the player can rebirth
 function BaseBuild.ActiveStages(data, max: number?)
 	local out = {}
 	local usedSpots = {}
-	for _, stage in BaseBuild.Stages do
-		if #out >= (max or 3) then
-			break
-		end
-		local show
+	local rebirth = nil
+	for _, stage in Stages do
 		if stage.Kind == "Rebirth" then
-			show = BaseBuild.Progress(data, stage) > 0
-		else
-			show = not BaseBuild.IsComplete(data, stage) and BaseBuild.IsAvailable(data, stage)
-		end
-		if show and not usedSpots[stage.Spot] then
+			if BaseBuild.Progress(data, stage) > 0 then
+				rebirth = stage
+			end
+		elseif #out < (max or 3) and not usedSpots[stage.Spot] and not BaseBuild.IsComplete(data, stage) and BaseBuild.IsAvailable(data, stage) then
 			usedSpots[stage.Spot] = true
 			table.insert(out, stage)
 		end
 	end
+	if rebirth then
+		table.insert(out, rebirth)
+	end
 	return out
 end
 
--- One-time save migration: players from before the expanding base keep their upgrade
--- levels, and every building stage up to their furthest progress counts as built.
-BaseBuild.VERSION = 1
+-- Save migration to the v2 building: upgrade levels and pads are kept, and every building
+-- up to the player's furthest progress counts as built (v1 building ids are dropped).
+BaseBuild.VERSION = 2
 function BaseBuild.Migrate(data): boolean
 	if (data.BuildVersion or 0) >= BaseBuild.VERSION then
 		return false
 	end
-	data.Built = data.Built or {}
+	data.Built = {}
 	local furthest = 0
-	for i, stage in BaseBuild.Stages do
-		if (stage.Kind == "System" or (stage.Kind == "Pad" and stage.Pad > 3)) and BaseBuild.Progress(data, stage) > 0 then
+	for i, stage in Stages do
+		if (stage.Kind == "System" or stage.Kind == "Pad") and BaseBuild.Progress(data, stage) > 0 then
 			furthest = i
 		end
 	end
-	-- Every old save started with 3 pads, so it has played past the entry
-	if (data.Pads or 1) >= 3 then
-		furthest = math.max(furthest, BaseBuild.ById.Pad3.Index)
-	end
-	for i, stage in BaseBuild.Stages do
+	for i, stage in Stages do
 		if stage.Kind == "Build" and i < furthest then
 			data.Built[stage.Id] = true
-		end
-	end
-	-- and the whole prerequisite chain of anything already progressed
-	for _, stage in BaseBuild.Stages do
-		if (stage.Kind == "System" or stage.Kind == "Pad") and BaseBuild.Progress(data, stage) > 0 then
-			local pre = stage.Prereq and BaseBuild.ById[stage.Prereq]
-			while pre do
-				if pre.Kind == "Build" then
-					data.Built[pre.Id] = true
-				end
-				pre = pre.Prereq and BaseBuild.ById[pre.Prereq]
-			end
 		end
 	end
 	data.BuildVersion = BaseBuild.VERSION
