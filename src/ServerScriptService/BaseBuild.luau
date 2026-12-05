@@ -36,9 +36,11 @@ BaseBuild.CORE = Vector3.new(18, 0, 13) -- observatory core deck centre (22 x 22
 BaseBuild.TOWER = Vector3.new(18, 0, 16) -- tower centre; the dome mesh sits on top
 BaseBuild.DECK_TOP = 3
 BaseBuild.TOWER_TOP = 14
-BaseBuild.DEPOSIT = Vector3.new(0, 0, -34)
-BaseBuild.SIGN = Vector3.new(0, 18, -44)
-BaseBuild.SHIELD_SIZE = 140 -- ShieldBubble diameter, covers the 90 x 90 lot
+-- The lot is 180 x 180 since 2026-12-05 (7 players). The stages below are still the 90-stud
+-- greybox, sitting in the middle, until Eli's v2 whole-building plan replaces them.
+BaseBuild.DEPOSIT = Vector3.new(0, 0, -78) -- at the front of the lot, so the carry from the crater is short
+BaseBuild.SIGN = Vector3.new(0, 30, -88)
+BaseBuild.SHIELD_SIZE = 260 -- ShieldBubble diameter, covers the 180 x 180 lot
 
 -- Comet pads: 3 x 4 grid in the west yard, Pad1 nearest the deposit
 BaseBuild.PadPositions = {

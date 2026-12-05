@@ -1,9 +1,10 @@
 -- MapBuilder (ModuleScript in ServerScriptService)
--- v2: builds the whole world from code for 10-player servers:
+-- v2: builds the whole world from code for 7-player servers:
 --   * a layered central crater (rock spires, lava cracks, a glowing impact core)
---   * 10 observatory lots in a wide ring (90 x 90, bare slabs that grow as players buy
---     BaseBuild stages), each with a path to the crater
---   * the Starport lobby hub (spawn plaza, kiosks, leaderboard slots, Comet Index wall)
+--   * 7 observatory lots in a ring (180 x 180, bare slabs that grow as players buy
+--     BaseBuild stages), each with a short path to the crater
+--   * the Starport lobby hub (kiosks, leaderboard slots, Comet Index wall) in the gap
+--     between lots 1 and 2
 --   * themed zones between plots, a perimeter cliff wall and a sky with a ringed planet
 -- The game only relies on the named parts this module returns, so builds can be
 -- swapped for hand-made models later as long as the names stay the same.
@@ -18,12 +19,12 @@ local BaseBuild = require(script.Parent:WaitForChild("BaseBuild"))
 local MapBuilder = {}
 
 local ARENA_RADIUS = 85
-local PLOT_DISTANCE = 250
-local PLOT_SIZE = 90 -- expanding observatory lot (BaseBuild)
+local PLOT_DISTANCE = 288 -- 7 lots of 180 x 180: the inner corners need R >= 277; this leaves ~10 studs
+local PLOT_SIZE = 180 -- observatory lot (v2: 4x the area of the 90-stud lot)
 local WORLD_RADIUS = 540
 
-local HUB_ANGLE = math.rad(360 / 20) -- halfway between plot 1 and plot 2
-local HUB_DISTANCE = 145 -- pulled in so the 90-stud lots clear it
+local HUB_ANGLE = math.pi / Config.PlotCount -- halfway between plot 1 and plot 2
+local HUB_DISTANCE = 360 -- in the gap between two lots (66 studs clear each side; the hub reaches 52)
 local HUB_RADIUS = 42
 
 local PLOT_COLORS = {
@@ -374,8 +375,9 @@ local function buildZones(map: Instance, rng: Random, plotAngles: { number })
 		if angleGap(mid, HUB_ANGLE) > math.rad(6) then -- the hub sector has its own build
 			local theme = themes[((i - 1) % #themes) + 1]
 			for _ = 1, 14 do
-				local a = mid + rng:NextNumber(-0.07, 0.07) -- stay clear of the 90-stud lots
-				local r = rng:NextNumber(115, 300)
+				-- between the crater rim and the lots' front edges, clear of each lot's path
+				local a = mid + rng:NextNumber(-0.18, 0.18)
+				local r = rng:NextNumber(108, 185)
 				local pos = polar(a, r, 0)
 				if theme == "Crystal" then
 					crystal(zones, pos, rng, crystalColors[rng:NextInteger(1, #crystalColors)], 1.7)
@@ -391,12 +393,12 @@ local function buildZones(map: Instance, rng: Random, plotAngles: { number })
 	-- Scattered boulders and small craters across the plains
 	for _ = 1, 40 do
 		local a = rng:NextNumber(0, math.pi * 2)
-		local r = rng:NextNumber(315, WORLD_RADIUS - 40)
+		local r = rng:NextNumber(420, WORLD_RADIUS - 30) -- outside the ring of lots and the hub
 		boulder(zones, polar(a, r, 0), rng, 1)
 	end
 	for _ = 1, 10 do
 		local a = rng:NextNumber(0, math.pi * 2)
-		local r = rng:NextNumber(330, WORLD_RADIUS - 60)
+		local r = rng:NextNumber(430, WORLD_RADIUS - 50)
 		local s = rng:NextNumber(14, 30)
 		deco({
 			Name = "SmallCrater",
@@ -733,7 +735,7 @@ local function buildPlot(plotsFolder: Instance, index: number, angle: number)
 	local deposit = part({
 		Name = "Deposit",
 		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.4, 12, 12),
+		Size = Vector3.new(0.4, 16, 16), -- wide drop zone at the front of the lot
 		CFrame = origin * CFrame.new(dp.X, 1.2, dp.Z) * CFrame.Angles(0, 0, math.rad(90)),
 		Color = Color3.fromRGB(120, 255, 255),
 		Material = Enum.Material.Neon,

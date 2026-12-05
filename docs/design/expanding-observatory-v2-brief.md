@@ -42,7 +42,7 @@ The base is a **construction site that becomes an observatory**.
 - **Walkable inside:** doors, a ramp or stairs to the upper floors, a viewing deck by the telescope. Players should want to show visitors around.
 
 ## Constraints (current facts)
-- **7 lots** of **180 × 180 studs**, in a ring at radius 245 around the central crater. Local **−Z faces the crater**, and the lot spans x, z from −90 to 90. The Starport hub sits in the gap between lots 1 and 2.
+- **7 lots** of **180 × 180 studs**, in a ring at radius 288 around the central crater. Local **−Z faces the crater**, and the lot spans x, z from −90 to 90. The Starport hub sits in the gap between lots 1 and 2 (radius 360). The lot's front edge is about 115 studs from the crater rim.
 - The **drop zone (`Deposit`) is at the front of the lot**, around (0, −78), so the carry from the crater stays short. Players carry comets in at the front; the intake bay should be close by.
 - **Part budget:** about **600–800 parts per fully built base** (7 bases per server), plus optional extras behind the **High Detail** toggle, which is off by default on phones. Keep meshes to a sensible triangle budget; please suggest one per mesh. The 3 dome meshes (CAC_Dome_T1–T3) can be reused at a bigger scale or replaced.
 - **Phones, landscape only:** the building must read clearly on a small screen. Use chunky shapes and keep neon for meaning only.

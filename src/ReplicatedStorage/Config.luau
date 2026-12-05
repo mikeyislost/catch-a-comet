@@ -36,7 +36,7 @@ Config.BonkKnockback = 70
 
 -- Bases ---------------------------------------------------------------------
 
-Config.PlotCount = 10             -- one plot per player; set Server Size to match
+Config.PlotCount = 7              -- one plot per player (180 x 180 lots); set Server Size to 7
 Config.StartPads = 1               -- the expanding base starts with one pad (Pad2/Pad3 are cheap)
 Config.MaxPads = 12
 Config.FreeShieldDuration = 30    -- the free shield lasts 30 s...

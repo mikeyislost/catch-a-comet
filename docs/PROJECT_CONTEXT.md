@@ -19,14 +19,14 @@ A Roblox collect-and-steal **simulation** game. You're a comet hunter: comets fa
   - Phase 2 (observatory upgrades) ✅
   - Phase 3 (customization: Stardust and Robux, plus a Settings menu with a **High Detail** toggle) next
   - Phase 4: 10-player test and balance, **Rebirth**, quests and daily rewards
-- Landscape-only. Server Size should be 10 (owner sets it in Game Settings).
+- Landscape-only. Server Size should be 7 (owner sets it in Game Settings).
 
 ## 3. Systems (Luau scripts)
 | Script | Type / location | Owns |
 |---|---|---|
 | Config | ModuleScript, ReplicatedStorage | **Source of truth for all balance**: rarities (name, weight, rate, color), timers, costs, `Upgrades` table, developer products (IDs, off sale), FormatNumber |
 | PlayerData | ModuleScript, ServerScriptService | DataStore load/save, profile defaults (Stardust, TotalEarned, SpeedLevel, Pads, Comets, Upgrades, Discovered, receipts…) |
-| MapBuilder | ModuleScript, ServerScriptService | Builds the whole world procedurally at runtime: crater, 10 plots, Starport hub, zones, sky |
+| MapBuilder | ModuleScript, ServerScriptService | Builds the whole world procedurally at runtime: crater, 7 plots, Starport hub, zones, sky |
 | Leaderboards | ModuleScript, ServerScriptService | Two global SurfaceGui boards (lifetime earned, best income) |
 | GameServer | Script, ServerScriptService | Comet spawns, carrying, deposits, stealing, bonking, shields, upgrades and their visuals, purchases, income loop, autosave |
 | GameClient | LocalScript, StarterPlayerScripts | HUD, shop, upgrades menu, offline popup, intro cutscene, tutorial beam, sounds, camera shake, responsive phone layout |
@@ -35,16 +35,16 @@ A Roblox collect-and-steal **simulation** game. You're a comet hunter: comets fa
 - **Player attributes:** Rate, SpeedLevel, Pads, CometCount, ShieldUntil, FreeShieldReadyAt, StarterPackBought, TutorialDone, BoostUntil, Discovered, Carrying, PlotIndex, TotalEarned, `Up_<UpgradeKey>`, ObsLevel. Workspace attribute: `NextShowerAt`.
 - **DataStores:** `CatchAComet_v1` (key `player_<UserId>`), and the OrderedDataStores `CatchAComet_TopEarned_v1` and `CatchAComet_TopIncome_v1`.
 - **Observatory upgrades:** Telescope, Refinery, Tractor, ShieldGen, Alarm, Vault, Uplink. Pads 3–12.
-- Script copies on disk: the **git repo** `D:\Roblox games\CatchAComet` in Rojo layout (`src/ReplicatedStorage`, `src/ServerScriptService`, `src/StarterPlayer/StarterPlayerScripts`, `default.project.json`), kept byte-identical with Studio. GitHub (private): **https://github.com/mikeyislost/catch-a-comet**, branch `main`. mikey pushes (Claude Code on this PC isn't allowed to push), so the latest commit there may lag the local repo by a change set.
+- Script copies on disk: the **git repo** `D:\Roblox games\CatchAComet` in Rojo layout (`src/ReplicatedStorage`, `src/ServerScriptService`, `src/StarterPlayer/StarterPlayerScripts`, `default.project.json`), kept byte-identical with Studio. GitHub (private): **https://github.com/mikeyislost/catch-a-comet**, branch `main`. Claude pushes after each commit.
 
 ## 4. World layout (studs)
 - Crater radius 85 at the origin, with a glowing impact core (radius 13). Ground top is y = 0.
-- 10 plots in a ring at radius 250. Each plot is **90 × 90** (since 2026-12-05) and starts as a bare slab that grows through the 47 `BaseBuild` stages; its local **−Z faces the crater**. Greybox pieces live in `UpgradeVisuals` and keep stable names so meshes can replace them.
+- 7 plots in a ring at radius 288. Each plot is **180 × 180** (since 2026-12-05, for 7-player servers; neighbouring lots' inner corners are about 10 studs apart) and starts as a bare slab that grows through the 47 `BaseBuild` stages; its local **−Z faces the crater**. The 47 greybox stages were laid out for the old 90-stud lot and sit in its middle until Eli's v2 whole-building plan replaces them. Greybox pieces live in `UpgradeVisuals` and keep stable names so meshes can replace them.
   - Observatory tower: cylinder Ø9 × 18 at local (25, 9, 25), with a **dome Ø12 centred at y = 18** on top.
   - Telescope: a tube about 12 long pointing toward the crater, tilted up 35°.
-  - Deposit pad: Ø14 at local (0, 1.2, −22). Comet pads: Ø8, rows at z = −2, 9, 20 and columns at x = −24, −12, 0, 12.
+  - Deposit (drop zone): 16 wide at local (0, 1.2, −78), at the front of the lot (radius about 210, about 125 studs from the crater rim). Comet pads: Ø8, rows at z = −2, 9, 20 and columns at x = −24, −12, 0, 12.
   - Upgrade machinery: refinery tanks along the back wall (x −27…−9, z 27), vault (6, 27), shield pylon (26, −26), turret (−26, −26), dish and satellites above the dome.
-- Starport hub: a plaza (radius 42) at angle 18°, radius 165, with kiosks, a comet sculpture, the Comet Index wall and leaderboards.
+- Starport hub: a plaza (radius 42) at angle π/7 (about 25.7°, the gap between plots 1 and 2), radius 360 (66 studs clear of each lot), with kiosks, a comet sculpture, the Comet Index wall and leaderboards.
 - World edge: cliff ring at radius about 550. Sky: a ringed planet and a moon (far away, Persistent streaming).
 - StreamingEnabled is **on**, so far-off content streams in as you approach.
 
@@ -57,7 +57,7 @@ A Roblox collect-and-steal **simulation** game. You're a comet hunter: comets fa
 - **High Detail toggle:** heavier decorative models load only when it's on (off by default on phones and low-end devices). Gameplay never depends on them.
 
 ## 6. Naming: parts the code depends on (never rename)
-- Workspace folders: `Map`, `Plots`, `Comets`, `Leaderboards`. Plot models: `Plot1`…`Plot10`.
+- Workspace folders: `Map`, `Plots`, `Comets`, `Leaderboards`. Plot models: `Plot1`…`Plot7`.
 - Inside each plot: `Floor`, `Deposit`, `Pad1`…`Pad12` (each with a `LockLabel` billboard), `SignAnchor`, `ShieldBubble`, `Telescope` (resized by code), and the folders `PlacedComets` and `UpgradeVisuals`.
 - Upgrade machine parts (rebuilt by code inside `UpgradeVisuals`): RefineryTank/RefineryFluid/RefineryCap, Vault/VaultDoor, ShieldPylon/ShieldOrb, TurretBase/TurretHead/TurretBarrel/AlarmLight, DishMast/Dish/DishCore, Satellite/SolarPanel/SatLight, TelescopeLens.
 - Comets: Part `Comet` with attributes `Rarity` and `State` (Falling/Arena/Carried/Placed).
@@ -78,7 +78,7 @@ A Roblox collect-and-steal **simulation** game. You're a comet hunter: comets fa
   - Product icons: `D:\Roblox games\CatchAComet\icons\`
 
 ## 8. Known limits
-- The code is on GitHub at https://github.com/mikeyislost/catch-a-comet (private). ChatGPT reads it through its GitHub integration if mikey grants it access to the repo. Pushes are done by mikey.
+- The code is on GitHub at https://github.com/mikeyislost/catch-a-comet (private). ChatGPT reads it through its GitHub integration if mikey grants it access to the repo. Claude pushes after each commit.
 - ChatGPT can't be triggered from Obsidian. Every handoff goes through mikey (see [[Workflow]]).
 - Claude can't watch the Studio viewport while the Studio window is minimized (screenshots come out blank).
 - Nothing is published. Publishing, game settings and Robux products are the owner's call.

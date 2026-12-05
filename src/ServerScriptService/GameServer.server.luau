@@ -303,7 +303,7 @@ local function applySpeed(player: Player)
 				local alarm = ownerProfile and upLevel(ownerProfile.Data, "Alarm") or 0
 				if alarm > 0 then
 					local rel = plot.Origin:PointToObjectSpace(root.Position)
-					if math.abs(rel.X) < 46 and math.abs(rel.Z) < 46 then
+					if math.abs(rel.X) < 91 and math.abs(rel.Z) < 91 then
 						speed *= 1 - 0.08 * alarm
 					end
 				end
@@ -1223,7 +1223,7 @@ local function checkIntruders(owner: Player, profile)
 			local root = getRoot(other)
 			if root then
 				local rel = plot.Origin:PointToObjectSpace(root.Position)
-				if math.abs(rel.X) < 46 and math.abs(rel.Z) < 46 then
+				if math.abs(rel.X) < 91 and math.abs(rel.Z) < 91 then
 					local key = owner.UserId .. ":" .. other.UserId
 					if os.clock() - (lastIntruderWarn[key] or 0) > 15 then
 						lastIntruderWarn[key] = os.clock()
@@ -2037,7 +2037,7 @@ local function onPlayerAdded(player: Player)
 	end
 
 	-- Keep the camera close enough to read the action (set per player, not in game settings)
-	player.CameraMaxZoomDistance = 60
+	player.CameraMaxZoomDistance = 80 -- the 180-stud lots need a little more room
 
 	local leaderstats = Instance.new("Folder")
 	leaderstats.Name = "leaderstats"
