@@ -395,8 +395,19 @@ plusButton.MouseButton1Click:Connect(openShop)
 
 local upgradeWindow, upgradeBody = makeWindow("Upgrades", 520)
 
+-- Two tabs: personal upgrades, and the Rebirth Shop (filled in further down)
+local upgradeTabs = {}
+local showUpgradeTab: (perks: boolean) -> () -- set once the Rebirth Shop page exists
+local perkBody = Instance.new("Frame")
+perkBody.BackgroundTransparency = 1
+perkBody.Position = UDim2.fromOffset(0, 48)
+perkBody.Size = UDim2.new(1, 0, 1, -48)
+perkBody.Visible = false
+perkBody.Parent = upgradeBody
+
 local upgradeScroll = Instance.new("ScrollingFrame")
-upgradeScroll.Size = UDim2.fromScale(1, 1)
+upgradeScroll.Position = UDim2.fromOffset(0, 48)
+upgradeScroll.Size = UDim2.new(1, 0, 1, -48)
 upgradeScroll.BackgroundTransparency = 1
 upgradeScroll.ScrollBarThickness = 6
 upgradeScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -585,6 +596,7 @@ end
 
 upgradesButton.MouseButton1Click:Connect(function()
 	refreshUpgrades()
+	showUpgradeTab(false)
 	showWindow(upgradeWindow)
 end)
 shopButton.MouseButton1Click:Connect(openShop)
@@ -904,10 +916,9 @@ end)
 
 -------------------------------------------------------------------------------
 -- Rebirth Shop (Phase 4): perks bought with Star Cores. The server checks every buy.
--- Opened from its HUD button (shown after your first rebirth) or the Upgrades tab row.
+-- A tab of the Upgrades window, unlocked by your first rebirth.
 -------------------------------------------------------------------------------
 
-local perkWindow, perkBody = makeWindow("Rebirth Shop", 420)
 local coresLabel = label(perkBody, "", UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, 0), Color3.fromRGB(200, 140, 255))
 coresLabel.TextXAlignment = Enum.TextXAlignment.Left
 local perkHint = label(perkBody, "Perks are kept through every rebirth. Each rebirth pays 3 + its number in Star Cores.", UDim2.new(1, 0, 0, 36), UDim2.fromOffset(0, 32), COLORS.Muted)
@@ -950,14 +961,27 @@ local function refreshPerks()
 	end
 end
 
-local function openPerks()
-	if (player:GetAttribute("Rebirths") or 0) < 1 then
+function showUpgradeTab(perks: boolean)
+	if perks and (player:GetAttribute("Rebirths") or 0) < 1 then
 		toast("The Rebirth Shop opens after your first rebirth.", "Bad")
-		return
+		perks = false
 	end
-	refreshPerks()
-	showWindow(perkWindow)
+	upgradeScroll.Visible = not perks
+	perkBody.Visible = perks
+	upgradeTabs.Upgrades.BackgroundColor3 = perks and COLORS.Button or COLORS.Gold
+	upgradeTabs.Perks.BackgroundColor3 = perks and COLORS.Gold or COLORS.Button
+	if perks then
+		refreshPerks()
+	end
 end
+upgradeTabs.Upgrades = button(upgradeBody, "Upgrades", UDim2.fromOffset(150, 40), UDim2.new(), COLORS.Gold)
+upgradeTabs.Upgrades.MouseButton1Click:Connect(function()
+	showUpgradeTab(false)
+end)
+upgradeTabs.Perks = button(upgradeBody, "Rebirth Shop", UDim2.fromOffset(170, 40), UDim2.fromOffset(158, 0), COLORS.Button)
+upgradeTabs.Perks.MouseButton1Click:Connect(function()
+	showUpgradeTab(true)
+end)
 
 -- Drop a carried comet where you stand: a button above Shield while carrying, or Q / B
 local dropButton = button(bar, "Drop (Q)", UDim2.fromOffset(150, 40), UDim2.fromOffset(160, -48), Color3.fromRGB(230, 120, 60))
@@ -979,18 +1003,12 @@ player:GetAttributeChangedSignal("Carrying"):Connect(function()
 	dropButton.Visible = player:GetAttribute("Carrying") == true
 end)
 
--- HUD button above the Upgrades button, once you've rebirthed; also a row in the Upgrades tab
-local perkButton = button(bar, "Rebirth Shop", UDim2.fromOffset(150, 40), UDim2.fromOffset(0, -48), Color3.fromRGB(150, 80, 230))
-perkButton.MouseButton1Click:Connect(openPerks)
-upgradeRow(60, "RebirthShop", "Spend Star Cores on perks you keep forever", openPerks)
+-- The Rebirth Shop tab shows your Star Cores once you've rebirthed
 local function refreshPerkEntry()
 	local unlocked = (player:GetAttribute("Rebirths") or 0) >= 1
-	perkButton.Visible = unlocked
-	local row = upgradeRows.RebirthShop
-	row.Title.Text = ("Rebirth Shop  %d Cores"):format(player:GetAttribute("StarCores") or 0)
-	row.Button.Text = unlocked and "OPEN" or "LOCKED"
-	row.Button.BackgroundColor3 = unlocked and Color3.fromRGB(150, 80, 230) or COLORS.Muted
-	if perkWindow.Visible then
+	upgradeTabs.Perks.Text = unlocked and ("Rebirth Shop (%d)"):format(player:GetAttribute("StarCores") or 0) or "Rebirth Shop"
+	upgradeTabs.Perks.TextTransparency = unlocked and 0 or 0.5
+	if perkBody.Visible then
 		refreshPerks()
 	end
 end
@@ -1075,6 +1093,7 @@ end
 game:GetService("ProximityPromptService").PromptTriggered:Connect(function(prompt)
 	if prompt.Name == "OpenUpgrades" then
 		refreshUpgrades()
+		showUpgradeTab(false)
 		showWindow(upgradeWindow)
 	elseif prompt.Name == "OpenShop" then
 		openShop()
@@ -1396,6 +1415,10 @@ local function layoutAll()
 	local compact, k = applyLayout()
 	-- the tutorial line sits just above the bottom buttons
 	tutorialLabel.Position = UDim2.new(0.5, 0, 1, compact and -(8 + 64 * k + 6) or -156)
+	-- the Drop button sits in the scaled bar: keep it at least 44 px tall on phones
+	local dropH = compact and math.max(40, 44 / k) or 40
+	dropButton.Size = UDim2.fromOffset(150, dropH)
+	dropButton.Position = UDim2.fromOffset(160, -(dropH + 8))
 	scaleOf(tutorialLabel).Scale = k
 end
 layoutAll()
