@@ -29,6 +29,8 @@ local function defaultData()
 		Stardust = 0,
 		TotalEarned = 0,        -- lifetime Stardust earned (leaderboard stat, never goes down)
 		Rebirths = 0,           -- each one pays Star Cores for the Rebirth Shop (Phase 4)
+		-- StarCores has no default: GameServer grants back-pay for earlier rebirths when it's nil
+		Perks = {},             -- [perkKey] = level (Config.Perks); kept through Rebirth
 		SpeedLevel = 0,
 		Pads = Config.StartPads,
 		Comets = {},            -- list of rarity names, one per filled pad

@@ -437,7 +437,7 @@ for i, def in Config.Upgrades do
 		Request:FireServer("BuyUpgrade", def.Key)
 	end)
 end
-upgradeRow(50, "Rebirth", "Reset your run. Star Cores and the Rebirth Shop are coming soon", function()
+upgradeRow(50, "Rebirth", "Reset your run and earn Star Cores for the Rebirth Shop", function()
 	openRebirthConfirm()
 end)
 
@@ -885,8 +885,9 @@ openRebirthConfirm = function()
 		toast(("Rebirth unlocks at Observatory Lv %d with %d pads."):format(Config.RebirthMinObsLevel, Config.RebirthMinPads), "Bad")
 		return
 	end
-	rebirthText.Text = ("Reset your Stardust, Speed, pads and upgrades.\nKeep your cosmetics, Comet Index and Robux items.\n\nCost: %s Stardust\nStar Cores and the Rebirth Shop: coming soon"):format(
-		Config.FormatNumber(player:GetAttribute("RebirthCost") or 0)
+	rebirthText.Text = ("Reset your Stardust, Speed, pads and upgrades.\nKeep your cosmetics, Comet Index, perks and Robux items.\n\nCost: %s Stardust\nReward: +%d Star Cores for the Rebirth Shop"):format(
+		Config.FormatNumber(player:GetAttribute("RebirthCost") or 0),
+		Config.StarCoresFor((player:GetAttribute("Rebirths") or 0) + 1)
 	)
 	showWindow(rebirthWindow)
 end
@@ -899,6 +900,105 @@ end)
 rebirthNo.MouseButton1Click:Connect(function()
 	rebirthWindow.Visible = false
 	openWindow = nil
+end)
+
+-------------------------------------------------------------------------------
+-- Rebirth Shop (Phase 4): perks bought with Star Cores. The server checks every buy.
+-- Opened from its HUD button (shown after your first rebirth) or the Upgrades tab row.
+-------------------------------------------------------------------------------
+
+local perkWindow, perkBody = makeWindow("Rebirth Shop", 420)
+local coresLabel = label(perkBody, "", UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, 0), Color3.fromRGB(200, 140, 255))
+coresLabel.TextXAlignment = Enum.TextXAlignment.Left
+local perkHint = label(perkBody, "Perks are kept through every rebirth. Each rebirth pays 3 + its number in Star Cores.", UDim2.new(1, 0, 0, 36), UDim2.fromOffset(0, 32), COLORS.Muted)
+perkHint.TextWrapped = true
+perkHint.TextXAlignment = Enum.TextXAlignment.Left
+local perkRows = {} -- [key] = { Title, Button }
+for i, perk in Config.Perks do
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(1, 0, 0, 66)
+	card.Position = UDim2.fromOffset(0, 76 + (i - 1) * 74)
+	card.BackgroundColor3 = Color3.fromRGB(50, 35, 80)
+	card.Parent = perkBody
+	corner(card)
+	local title = label(card, "", UDim2.new(1, -140, 0, 30), UDim2.fromOffset(10, 4))
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	local info = label(card, perk.Desc, UDim2.new(1, -140, 0, 24), UDim2.fromOffset(10, 36), COLORS.Muted)
+	info.TextXAlignment = Enum.TextXAlignment.Left
+	local b = button(card, "", UDim2.fromOffset(120, 50), UDim2.new(1, -128, 0, 8), COLORS.Good)
+	b.MouseButton1Click:Connect(function()
+		Request:FireServer("BuyPerk", perk.Key)
+	end)
+	perkRows[perk.Key] = { Title = title, Button = b }
+end
+
+local function refreshPerks()
+	local cores = player:GetAttribute("StarCores") or 0
+	coresLabel.Text = ("Star Cores: %d"):format(cores)
+	for _, perk in Config.Perks do
+		local lv = player:GetAttribute("Perk_" .. perk.Key) or 0
+		local row = perkRows[perk.Key]
+		row.Title.Text = ("%s  Lv %d/%d"):format(perk.Name, lv, perk.Max)
+		if lv >= perk.Max then
+			row.Button.Text = "MAX"
+			row.Button.BackgroundColor3 = COLORS.Muted
+		else
+			local cost = Config.PerkCost(perk, lv)
+			row.Button.Text = ("%d Core%s"):format(cost, cost == 1 and "" or "s")
+			row.Button.BackgroundColor3 = cores >= cost and COLORS.Good or COLORS.Bad
+		end
+	end
+end
+
+local function openPerks()
+	if (player:GetAttribute("Rebirths") or 0) < 1 then
+		toast("The Rebirth Shop opens after your first rebirth.", "Bad")
+		return
+	end
+	refreshPerks()
+	showWindow(perkWindow)
+end
+
+-- Drop a carried comet where you stand: a button above Shield while carrying, or Q / B
+local dropButton = button(bar, "Drop (Q)", UDim2.fromOffset(150, 40), UDim2.fromOffset(160, -48), Color3.fromRGB(230, 120, 60))
+dropButton.Visible = false
+local function dropComet()
+	if player:GetAttribute("Carrying") then
+		Request:FireServer("DropComet")
+	end
+end
+dropButton.MouseButton1Click:Connect(dropComet)
+game:GetService("ContextActionService"):BindAction("DropComet", function(_, state)
+	if state == Enum.UserInputState.Begin and player:GetAttribute("Carrying") then
+		dropComet()
+		return Enum.ContextActionResult.Sink
+	end
+	return Enum.ContextActionResult.Pass
+end, false, Enum.KeyCode.Q, Enum.KeyCode.ButtonB)
+player:GetAttributeChangedSignal("Carrying"):Connect(function()
+	dropButton.Visible = player:GetAttribute("Carrying") == true
+end)
+
+-- HUD button above the Upgrades button, once you've rebirthed; also a row in the Upgrades tab
+local perkButton = button(bar, "Rebirth Shop", UDim2.fromOffset(150, 40), UDim2.fromOffset(0, -48), Color3.fromRGB(150, 80, 230))
+perkButton.MouseButton1Click:Connect(openPerks)
+upgradeRow(60, "RebirthShop", "Spend Star Cores on perks you keep forever", openPerks)
+local function refreshPerkEntry()
+	local unlocked = (player:GetAttribute("Rebirths") or 0) >= 1
+	perkButton.Visible = unlocked
+	local row = upgradeRows.RebirthShop
+	row.Title.Text = ("Rebirth Shop  %d Cores"):format(player:GetAttribute("StarCores") or 0)
+	row.Button.Text = unlocked and "OPEN" or "LOCKED"
+	row.Button.BackgroundColor3 = unlocked and Color3.fromRGB(150, 80, 230) or COLORS.Muted
+	if perkWindow.Visible then
+		refreshPerks()
+	end
+end
+refreshPerkEntry()
+player.AttributeChanged:Connect(function(name)
+	if name == "Rebirths" or name == "StarCores" or string.sub(name, 1, 5) == "Perk_" then
+		refreshPerkEntry()
+	end
 end)
 
 -------------------------------------------------------------------------------
@@ -1195,9 +1295,24 @@ for _, d in plotsFolder:GetDescendants() do
 	hideOwnPrompt(d)
 end
 
--- Tycoon button labels: only the nearest buy button within 18 studs shows its name
--- label (the rest just show the price on their top face), so labels never stack up.
+-- Tycoon button labels (name + price). The buttons on your own lot always show a small
+-- label, readable from across the lot and through walls, so you can find the next buy.
+-- The nearest button within 18 studs (any lot) shows the big one.
 local LABEL_RANGE = 18
+local FAR_SIZE = UDim2.fromOffset(150, 40)
+local nextBeam = Instance.new("Part") -- local only: a light pillar over your next buy
+nextBeam.Name = "NextBuyBeam"
+nextBeam.Shape = Enum.PartType.Cylinder
+nextBeam.Size = Vector3.new(40, 1.2, 1.2)
+nextBeam.Material = Enum.Material.Neon
+nextBeam.Color = Color3.fromRGB(255, 210, 80)
+nextBeam.Transparency = 0.45
+nextBeam.Anchored = true
+nextBeam.CanCollide = false
+nextBeam.CanQuery = false
+nextBeam.CanTouch = false
+nextBeam.CastShadow = false
+local NEAR_SIZE = UDim2.fromOffset(180, 56)
 local buyButtons: { BasePart } = {}
 local function trackButton(inst: Instance)
 	if inst:IsA("BasePart") and inst:GetAttribute("BuyButton") then
@@ -1223,11 +1338,32 @@ task.spawn(function()
 				end
 			end
 		end
+		local myPlot = plotsFolder:FindFirstChild("Plot" .. (player:GetAttribute("PlotIndex") or 0))
+		-- the cheapest button on your lot is "next": a tall beam over it and a gold label
+		local nextButton, nextCost = nil, math.huge
+		for _, b in buyButtons do
+			local cost = b:GetAttribute("Cost")
+			if cost and cost < nextCost and b.Parent and b.Transparency < 1 and myPlot and b:IsDescendantOf(myPlot) then
+				nextButton, nextCost = b, cost
+			end
+		end
 		for _, b in buyButtons do
 			local gui = b:FindFirstChild("NearLabel") :: BillboardGui?
 			if gui then
-				gui.Enabled = b == nearest
+				local own = myPlot ~= nil and b:IsDescendantOf(myPlot)
+				gui.Enabled = b.Parent ~= nil and b.Transparency < 1 and (b == nearest or own)
+				gui.Size = (b == nearest or b == nextButton) and NEAR_SIZE or FAR_SIZE
+				local text = gui:FindFirstChildOfClass("TextLabel")
+				if text then
+					text.TextStrokeColor3 = b == nextButton and Color3.fromRGB(150, 100, 0) or Color3.new(0, 0, 0)
+				end
 			end
+		end
+		if nextButton then
+			nextBeam.CFrame = CFrame.new(nextButton.Position + Vector3.new(0, 20, 0)) * CFrame.Angles(0, 0, math.rad(90))
+			nextBeam.Parent = Workspace
+		else
+			nextBeam.Parent = nil
 		end
 	end
 end)

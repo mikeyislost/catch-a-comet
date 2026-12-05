@@ -272,13 +272,9 @@ Commands.JumpToStep = function(admin, t, args)
 end
 
 Commands.ForceRebirth = function(admin, t, args)
-	local data = PlayerData.Get(t).Data
-	if not BaseBuild.CanRebirth(data) then
-		return false, ("%s can't rebirth yet: needs Observatory Lv %d and %d pads"):format(t.Name, Config.RebirthMinObsLevel, Config.RebirthMinPads)
-	end
-	sandbox(t)
-	data.Stardust = math.max(data.Stardust, Config.RebirthCost(data.Rebirths or 0)) -- pay the cost for them
-	AdminApi.HandleRequest(t, "Rebirth")
+	-- skips every requirement and the cost (mikey, 2026-12-05): a test tool, not the player rule
+	local data = sandbox(t).Data
+	AdminApi.ForceRebirth(t)
 	return true, ("%s rebirthed (now %d)"):format(t.Name, data.Rebirths or 0), true
 end
 
@@ -292,6 +288,8 @@ Commands.ResetOwnSave = function(admin, t, args)
 	local data = sandbox(admin).Data
 	resetRun(data)
 	data.Rebirths = 0
+	data.StarCores = 0
+	data.Perks = {}
 	data.Research = {}
 	data.ResearchTiers = 0
 	data.ResearchPoints = 0

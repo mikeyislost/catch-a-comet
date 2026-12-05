@@ -217,11 +217,36 @@ end
 Config.ReplaceSellSeconds = 30
 
 -- Rebirth: reset Stardust, pads and upgrades. The reward is Star Cores for the
--- Rebirth Shop (Phase 4, not built yet); there is no flat income bonus any more.
+-- Rebirth Shop (Config.Perks); there is no flat income bonus any more.
 Config.RebirthBaseCost = 500000   -- Stardust needed for the first rebirth (GUESS)
 Config.RebirthCostGrowth = 3      -- each rebirth costs 3x the last
 Config.RebirthMinObsLevel = 20    -- the base must be built out first...
 Config.RebirthMinPads = 8         -- ...and have at least this many pads
+
+-- Rebirth Shop v1 (Phase 4 Plan): perks bought with Star Cores, kept through every rebirth.
+-- Each rebirth pays 3 + the rebirth number. Costs: Cost[lv + 1], or the last entry.
+Config.Perks = {
+	{ Key = "HeadStart", Name = "Head Start", Max = 4, Cost = { 1, 2, 3, 4 }, Desc = "Start each run with +1 pad per level" },
+	{ Key = "LuckySky", Name = "Lucky Sky", Max = 5, Cost = { 3 }, Desc = "+5% weight on Rare and better per level" },
+	{ Key = "SwiftBoots", Name = "Swift Boots", Max = 5, Cost = { 2 }, Desc = "+2 base walk speed per level" },
+}
+
+function Config.GetPerk(key: string)
+	for _, perk in Config.Perks do
+		if perk.Key == key then
+			return perk
+		end
+	end
+	return nil
+end
+
+function Config.PerkCost(perk, level: number): number
+	return perk.Cost[level + 1] or perk.Cost[#perk.Cost]
+end
+
+function Config.StarCoresFor(rebirthNumber: number): number
+	return 3 + rebirthNumber
+end
 
 function Config.RebirthCost(rebirths: number): number
 	return math.floor(Config.RebirthBaseCost * Config.RebirthCostGrowth ^ rebirths)

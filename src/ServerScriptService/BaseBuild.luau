@@ -49,6 +49,7 @@ local FLOOR = 1 -- top of the lot slab
 local G = 1.5 -- top of the B1 foundation: the building's ground floor
 local U = G + 22 -- upper floor (gallery, Planetarium)
 local R = G + 48 -- roof deck; the dome sits on it
+local DOOR_W, DOOR_H = 12, 14 -- every doorway (was 8 x 12, which felt cramped)
 BaseBuild.FLOOR = FLOOR
 BaseBuild.GROUND = G
 BaseBuild.UPPER = U
@@ -81,7 +82,7 @@ BaseBuild.PadPositions = {
 -- walking onto an affordable button buys it.
 BaseBuild.Spots = {
 	S = Vector3.new(-10, G, -22), -- Speed: in the foyer
-	T = Vector3.new(-12, G, 24), -- Telescope: back of the rotunda
+	T = Vector3.new(-9, G, 22), -- Telescope: back of the rotunda, off the NW wall
 	R = Vector3.new(42, G, -6), -- Refinery: inside the east wing
 	V = Vector3.new(-42, G, -6), -- Vault: inside the west wing
 	U = Vector3.new(50, G, 34), -- Uplink + Tractor: control room
@@ -89,16 +90,16 @@ BaseBuild.Spots = {
 	Al = Vector3.new(-56, G, -58), -- Alarm: front left, by the turrets
 	B1 = Vector3.new(12, FLOOR, -70), -- before the foundation exists
 	B2 = Vector3.new(-24, G, -54),
-	B3 = Vector3.new(12, G, -22),
+	B3 = Vector3.new(9, G, -23), -- foyer centre line, off the side wall
 	B4 = Vector3.new(12, G, -8),
 	B5 = Vector3.new(-12, G, -4),
 	B6 = Vector3.new(-14, G, 12),
 	B7 = Vector3.new(54, G, -4),
 	B8 = Vector3.new(-54, G, -4),
 	B9 = Vector3.new(-40, G, 24),
-	B10 = Vector3.new(30, G, 23),
+	B10 = Vector3.new(16, G, 19), -- in the hall, in front of the NE door to the control room
 	B11 = Vector3.new(8, G, 26),
-	Lab = Vector3.new(-58, G, 24), -- outside the Research Lab door, under the Planetarium
+	Lab = Vector3.new(-16, G, 18), -- in the hall, in front of the NW door to the Research Lab
 	Rebirth = Vector3.new(30, FLOOR, -77),
 }
 for i, p in BaseBuild.PadPositions do
@@ -183,6 +184,9 @@ local function Wall(name: string, ax: number, az: number, bx: number, bz: number
 	local h = top - base
 	local list = {}
 	local function seg(nm, x0: number, x1: number, y0: number, y1: number)
+		if y1 == top then
+			y1 -= 0.1 -- tuck the top under any roof or floor slab, so the two faces don't z-fight
+		end
 		if x1 - x0 > 0.05 and y1 - y0 > 0.05 then
 			table.insert(list, PC(nm, Vector3.new(x1 - x0, y1 - y0, 1), cf * CFrame.new((x0 + x1) / 2, (y0 + y1) / 2, 0), opts))
 		end
@@ -247,7 +251,7 @@ local function flatTriangle(name: string, cx: number, cz: number, sx: number, sz
 end
 
 -- Octagonal floor plate of the rotunda (top at `top`), leaving the stair core open
-local STAIR = { x0 = 7, x1 = 21, z0 = 0, z1 = 14 }
+local STAIR = { x0 = 4, x1 = 18, z0 = 0, z1 = 14 }
 local function rotundaFloor(name: string, top: number, o: { [string]: any }?)
 	local a = APO - 0.5
 	local h = a * math.tan(math.rad(22.5))
@@ -378,7 +382,7 @@ end
 -- Speed: one chevron per level along the centre aisle, deposit to foyer
 local function speedChevron(level: number)
 	local z = -70 + (level - 1) * 4.4
-	return { P("SpeedChevron", Vector3.new(5, 0.08, 1.4), 0, G + 0.12, z, { Color = "Accent", Material = level >= 10 and Enum.Material.Neon or Enum.Material.SmoothPlastic }) }
+	return { P("SpeedChevron", Vector3.new(5, 0.08, 1.4), 0, G + 0.32, z, { Color = "Accent", Material = level >= 10 and Enum.Material.Neon or Enum.Material.SmoothPlastic }) }
 end
 
 -- Refinery machine spots (east wing) and vault cells (west wing)
@@ -395,18 +399,18 @@ local function wing(prefix: string, side: number)
 	local x0, x1 = 36 * side, 68 * side
 	local inner, outer = 36.5 * side, 67.5 * side
 	local list = concat(
-		Wall(prefix .. "Wall", inner, -18, inner, 20, G, U, { (7 - 1), 8, 12 }), -- doorway centred at z = 7
+		Wall(prefix .. "Wall", inner, -18, inner, 20, G, U, { (7 - 1), DOOR_W, DOOR_H }), -- doorway centred at z = 7
 		Wall(prefix .. "Wall", outer, -18, outer, 20, G, U),
 		Wall(prefix .. "Wall", x0, -17.5, x1, -17.5, G, U),
 		Wall(prefix .. "Wall", x0, 19.5, x1, 19.5, G, U),
 		{
-			Slab(prefix .. "Roof", math.min(x0, x1), math.max(x0, x1), -18, 20, U, { Color = "Steel", Material = Enum.Material.Metal }),
+			Slab(prefix .. "Roof", math.min(x0, x1) - 0.1, math.max(x0, x1) + 0.1, -18.1, 20.1, U, { Color = "Steel", Material = Enum.Material.Metal }),
 			Box(prefix .. "Mezzanine", math.min(44 * side, 68 * side), math.max(44 * side, 68 * side), -10, 20, U, U + 18, { Color = "Plaster" }),
 			P(prefix .. "MezzanineWindows", Vector3.new(20, 4, 0.4), 56 * side, U + 10, -10.3, { Color = "Glass", Material = Enum.Material.Glass, Transparency = 0.35 }),
 			-- connector from the rotunda's side doorway
-			Box(prefix .. "Connector", math.min(26 * side, 36 * side), math.max(26 * side, 36 * side), 2.5, 3.5, G, G + 13, { Color = "Plaster" }),
-			Box(prefix .. "Connector", math.min(26 * side, 36 * side), math.max(26 * side, 36 * side), 10.5, 11.5, G, G + 13, { Color = "Plaster" }),
-			Slab(prefix .. "ConnectorRoof", math.min(26 * side, 36 * side), math.max(26 * side, 36 * side), 2.5, 11.5, G + 13, { Color = "Steel", Material = Enum.Material.Metal }),
+			Box(prefix .. "Connector", math.min(26 * side, 36 * side), math.max(26 * side, 36 * side), 0, 1, G, G + 14.9, { Color = "Plaster" }),
+			Box(prefix .. "Connector", math.min(26 * side, 36 * side), math.max(26 * side, 36 * side), 13, 14, G, G + 14.9, { Color = "Plaster" }),
+			Slab(prefix .. "ConnectorRoof", math.min(26 * side, 36 * side) - 0.1, math.max(26 * side, 36 * side) + 0.1, -0.1, 14.1, G + 15, { Color = "Steel", Material = Enum.Material.Metal }),
 		}
 	)
 	return list
@@ -417,11 +421,11 @@ local function bridgeToPlanetarium()
 	local start = RC + n * APO
 	local len = (start.X - -28) / -n.X -- until it meets the Planetarium's east wall (x = -28)
 	local centre = start + n * (len / 2)
-	local cf = CFrame.lookAt(Vector3.new(centre.X, U - 0.5, centre.Z), Vector3.new(centre.X + n.X, U - 0.5, centre.Z + n.Z))
+	local cf = CFrame.lookAt(Vector3.new(centre.X, U - 0.4, centre.Z), Vector3.new(centre.X + n.X, U - 0.4, centre.Z + n.Z))
 	return {
-		PC("PlanetariumBridge", Vector3.new(8, 1, len + 2), cf, { Color = "Concrete", Material = Enum.Material.Concrete, Collide = true }),
-		PC("BridgeRail", Vector3.new(0.3, 1.2, len), cf * CFrame.new(-3.9, 1.1, 0), { Color = "Steel", HD = true }),
-		PC("BridgeRail", Vector3.new(0.3, 1.2, len), cf * CFrame.new(3.9, 1.1, 0), { Color = "Steel", HD = true }),
+		PC("PlanetariumBridge", Vector3.new(8, 1, len + 1.8), cf, { Color = "Concrete", Material = Enum.Material.Concrete, Collide = true }),
+		PC("BridgeRail", Vector3.new(0.3, 1.2, len - 0.4), cf * CFrame.new(-3.9, 1.1, 0), { Color = "Steel", HD = true }),
+		PC("BridgeRail", Vector3.new(0.3, 1.2, len - 0.4), cf * CFrame.new(3.9, 1.1, 0), { Color = "Steel", HD = true }),
 	}
 end
 
@@ -436,24 +440,33 @@ local function roofParapet()
 	return list
 end
 
--- Spiral ramp stair in the rotunda (x 7..21, z 0..14): 4 corner landings per lap, a ramp
--- along each side. Lap 1 ground -> upper floor (22), lap 2 -> roof deck / dome room (48).
-local CORNERS = { { 9, 2 }, { 19, 2 }, { 19, 12 }, { 9, 12 } }
+-- Spiral ramp stair in the rotunda (x 4..18, z 0..14): 4 corner landings per lap, a ramp
+-- along each side. Laps 1-2 ground -> upper floor (22), laps 3-4 -> roof deck / dome room (48).
+-- The lift (LiftPadG/U/R, GameServer adds the prompts) is the quick way up.
+local LIFT = Vector3.new(-2, 0, -6) -- in the hall, on the walk in from the south door
+local function liftPad(name: string, top: number)
+	return {
+		Cyl(name, 0.35, 7, LIFT.X, top, LIFT.Z, { Color = "Accent", Material = Enum.Material.Neon, Transparency = 0.3 }),
+		Cyl("LiftRing", 0.2, 8.5, LIFT.X, top, LIFT.Z, { Color = "Steel" }),
+	}
+end
+local CORNERS = { { 6, 2 }, { 16, 2 }, { 16, 12 }, { 6, 12 } }
 local function stairCore()
 	local o = function()
 		return { Color = "Steel", Material = Enum.Material.Metal, Collide = true }
 	end
-	local list = { Box("StairColumn", 11, 17, 4, 10, G, R, { Color = "Plaster" }) }
+	local list = { Box("StairColumn", 8, 14, 4, 10, G, R, { Color = "Plaster" }) }
 	local function ramp(a: Vector3, b: Vector3)
 		local mid = (a + b) / 2 - Vector3.new(0, 0.3, 0)
 		table.insert(list, PC("StairRamp", Vector3.new(4, 0.6, (b - a).Magnitude + 0.6), CFrame.lookAt(mid, mid + (b - a)), o()))
 	end
 	local function landing(c, top: number)
-		table.insert(list, Box("StairLanding", c[1] - 2, c[1] + 2, c[2] - 2, c[2] + 2, top - 0.6, top, o()))
+		table.insert(list, Box("StairLanding", c[1] - 2.1, c[1] + 2.1, c[2] - 2.1, c[2] + 2.1, top - 0.6, top, o()))
 	end
 	local h = 0
-	for lap = 1, 2 do
-		local rise = lap == 1 and 22 / 4 or 26 / 4
+	for lap = 1, 4 do
+		-- two laps per floor: about 25 degrees (one lap per floor was 43-47, too steep to walk)
+		local rise = lap <= 2 and 22 / 8 or 26 / 8
 		for i = 1, 4 do
 			local a = CORNERS[i]
 			local b = CORNERS[i % 4 + 1]
@@ -466,14 +479,60 @@ local function stairCore()
 	return list
 end
 
+-- Corridor from a diagonal rotunda door (NW to the Lab, NE to the Control Room) to the side
+-- room's wall at x = wallX. No roof: the Planetarium bridge runs over the NW one.
+local function sideCorridor(dir: string, wallX: number)
+	local n = DIRS[dir]
+	local right = Vector3.yAxis:Cross(n)
+	local start = RC + n * APO
+	local list = {}
+	local function sideWall(off: number)
+		local a = start + right * off
+		local b = a + n * ((wallX - a.X) / n.X) -- until it meets the room's wall
+		for _, p in Wall("CorridorWall", a.X, a.Z, b.X, b.Z, G, G + 18) do
+			table.insert(list, p)
+		end
+		return b
+	end
+	local e1 = sideWall(DOOR_W / 2 + 0.5)
+	local e2 = sideWall(-(DOOR_W / 2 + 0.5))
+	-- close the gap between the shorter wall's end and the room's front corner
+	local low = math.min(e1.Z, e2.Z)
+	table.insert(list, Box("CorridorWall", wallX - 0.5, wallX + 0.5, low - 0.5, 28.1, G, G + 18, { Color = "Plaster" }))
+	return list
+end
+
+-- The panel closing a diagonal rotunda doorway until its room is built (GameServer hides it)
+local function doorPlug(name: string, dir: string)
+	local n = DIRS[dir]
+	local c = RC + n * (APO - 0.5)
+	local y = G + DOOR_H / 2
+	return PC(name, Vector3.new(DOOR_W, DOOR_H, 0.6), CFrame.lookAt(Vector3.new(c.X, y, c.Z), Vector3.new(c.X + n.X, y, c.Z + n.Z)), { Color = "Steel", Material = Enum.Material.DiamondPlate, Collide = true })
+end
+
 -- Stage definitions --------------------------------------------------------------
 
 local Stages = {}
 local lastBuild: string? = nil
+local defined = {}
+
+-- Gates: every step needs the latest building before it, except basic stat upgrades, which
+-- only need the core building named here (mikey, 2026-12-05: Speed 6 needing the control
+-- room was too constrained). Specialised systems (Refinery, Vault, Shield, Alarm, Uplink)
+-- keep the full gate, and Telescope 6+ still needs the dome its parts sit on.
+local BASIC_GATE = { Speed = "B3", Pads = "B3", Tractor = "B4", Telescope = "B4" }
+local function gateFor(system: string, lv: number): string?
+	local core = BASIC_GATE[system]
+	if core and defined[core] and not (system == "Telescope" and lv >= 6) then
+		return core
+	end
+	return lastBuild
+end
 
 local function build(id: string, name: string, price: number, buildFn, scaffoldFn)
 	table.insert(Stages, { Id = id, Name = name, Spot = id, Kind = "Build", Price = price, Prereq = lastBuild, Build = buildFn, Scaffold = scaffoldFn })
 	lastBuild = id
+	defined[id] = true
 end
 local function level(system: string, label: string, lv: number, spot: string, piecesFn)
 	table.insert(Stages, {
@@ -484,7 +543,7 @@ local function level(system: string, label: string, lv: number, spot: string, pi
 		System = system,
 		From = lv,
 		To = lv,
-		Prereq = lastBuild,
+		Prereq = gateFor(system, lv),
 		Build = function()
 			return piecesFn()
 		end,
@@ -492,7 +551,7 @@ local function level(system: string, label: string, lv: number, spot: string, pi
 end
 local function pad(n: number)
 	local p = BaseBuild.PadPositions[n]
-	table.insert(Stages, { Id = "Pad" .. n, Name = "Comet Pad " .. n, Spot = "P" .. n, Kind = "Pad", Pad = n, Prereq = lastBuild, Build = function()
+	table.insert(Stages, { Id = "Pad" .. n, Name = "Comet Pad " .. n, Spot = "P" .. n, Kind = "Pad", Pad = n, Prereq = gateFor("Pads", n), Build = function()
 		return { Slab("PadFooting", p.X - 5, p.X + 5, p.Z - 5, p.Z + 5, G + 0.2) }
 	end })
 end
@@ -646,7 +705,7 @@ build("B1", "Survey Foundation", 250, function()
 	local p1 = BaseBuild.PadPositions[1]
 	return {
 		Box("Foundation", -72, 72, -72, 72, FLOOR, G, { Color = "Concrete", Material = Enum.Material.Concrete }),
-		Box("Aisle", -3, 3, -72, -28, G, G + 0.08, { Color = "Path", Material = Enum.Material.Slate }),
+		Box("Aisle", -3, 3, -72, -28, G, G + 0.25, { Color = "Path", Material = Enum.Material.Slate }),
 		Slab("PadFooting", p1.X - 5, p1.X + 5, p1.Z - 5, p1.Z + 5, G + 0.2),
 	}
 end, function()
@@ -665,9 +724,9 @@ pad(2)
 speed(1)
 build("B2", "Intake Frame", 580, function()
 	local list = {
-		Box("ApronFloor", -32, 32, -68, -48, G, G + 0.04, { Color = "Path", Material = Enum.Material.Concrete, Collide = false }),
-		Box("ApronCurb", -32.6, -32, -68, -48, G, G + 0.8, { Color = "Steel" }),
-		Box("ApronCurb", 32, 32.6, -68, -48, G, G + 0.8, { Color = "Steel" }),
+		Box("ApronFloor", -32, 32, -68, -48, G, G + 0.12, { Color = "Path", Material = Enum.Material.Concrete, Collide = false }),
+		Box("ApronCurb", -32.5, -32, -68, -48, G, G + 0.8, { Color = "Steel" }),
+		Box("ApronCurb", 32, 32.5, -68, -48, G, G + 0.8, { Color = "Steel" }),
 	}
 	for _, x in { -32, -14, 14, 32 } do
 		for _, z in { -48, -28.5 } do
@@ -689,14 +748,14 @@ speed(2)
 tractor(1)
 build("B3", "Foyer Shell", 850, function()
 	return concat(
-		Wall("FoyerFront", -15, -27.5, 15, -27.5, G, G + 20, { 0, 8, 12 }),
-		Wall("FoyerSide", -14.5, -28, -14.5, -19, G, G + 20),
-		Wall("FoyerSide", 14.5, -28, 14.5, -19, G, G + 20),
+		Wall("FoyerFront", -15, -27.5, 15, -27.5, G, G + 20, { 0, DOOR_W, DOOR_H }),
+		Wall("FoyerSide", -14.5, -27, -14.5, -19, G, G + 20), -- starts behind the front wall, no overlap
+		Wall("FoyerSide", 14.5, -27, 14.5, -19, G, G + 20),
 		{
 			Slab("FoyerRoof", -15, 15, -28, -19, G + 21, { Color = "Steel", Material = Enum.Material.Metal }),
 			P("FoyerSign", Vector3.new(14, 3, 0.5), 0, G + 16, -28.3, { Color = "Accent" }),
-			P("FoyerDoor", Vector3.new(0.4, 11, 4), -4.2, G + 5.5, -25.4, { Color = "Steel", HD = true }),
-			P("FoyerDoor", Vector3.new(0.4, 11, 4), 4.2, G + 5.5, -25.4, { Color = "Steel", HD = true }),
+			P("FoyerDoor", Vector3.new(0.4, 13, 4), -6.3, G + 6.5, -25.4, { Color = "Steel", HD = true }),
+			P("FoyerDoor", Vector3.new(0.4, 13, 4), 6.3, G + 6.5, -25.4, { Color = "Steel", HD = true }),
 			-- the canopy roof over the rear pads: plaster sides, a glass skylight over the aisle
 			Box("CanopyRoof", -32.6, -8, -48.6, -28, G + 19, G + 20, { Color = "Plaster" }),
 			Box("CanopyRoof", 8, 32.6, -48.6, -28, G + 19, G + 20, { Color = "Plaster" }),
@@ -713,16 +772,20 @@ telescope(2)
 build("B4", "Rotunda Shell", 1200, function()
 	local list = {}
 	for _, dir in FACE_ORDER do
-		local door = (dir == "S" or dir == "E" or dir == "W") and { 8, 12 } or nil
+		local door = (dir == "S" or dir == "E" or dir == "W" or dir == "NW" or dir == "NE") and { DOOR_W, DOOR_H } or nil
 		for _, p in rotundaFace("RotundaWall", dir, G, U, door) do
 			table.insert(list, p)
 		end
 	end
+	-- NW / NE doorways to the Research Lab and the Control Room: closed by a panel until the
+	-- room is built (GameServer hides it then; stages can only add parts)
+	table.insert(list, doorPlug("LabDoorPlug", "NW"))
+	table.insert(list, doorPlug("ControlDoorPlug", "NE"))
 	-- dark steel ribs at the 8 corners, full height to the roof
 	local vr = APO / math.cos(math.rad(22.5)) - 0.6
 	for i = 0, 7 do
 		local a = math.rad(-67.5 + i * 45)
-		table.insert(list, Box("RotundaRib", RC.X + math.cos(a) * vr - 0.8, RC.X + math.cos(a) * vr + 0.8, RC.Z + math.sin(a) * vr - 0.8, RC.Z + math.sin(a) * vr + 0.8, G, R, { Color = "Steel", Material = Enum.Material.Metal }))
+		table.insert(list, Box("RotundaRib", RC.X + math.cos(a) * vr - 0.8, RC.X + math.cos(a) * vr + 0.8, RC.Z + math.sin(a) * vr - 0.8, RC.Z + math.sin(a) * vr + 0.8, G, R - 0.1, { Color = "Steel", Material = Enum.Material.Metal }))
 	end
 	table.insert(list, Ball("HallLamp", 2, RC.X, U - 2.5, RC.Z, { Color = RGB(255, 230, 180), Material = Enum.Material.Neon, Light = 40 }))
 	return list
@@ -734,9 +797,9 @@ speed(3)
 refinery(2)
 uplink(1)
 build("B5", "Stair and Gallery", 2400, function()
-	return concat(stairCore(), rotundaFloor("GalleryFloor", U))
+	return concat(stairCore(), rotundaFloor("GalleryFloor", U), liftPad("LiftPadG", G), liftPad("LiftPadU", U))
 end, function()
-	return scaffold(14, 7, 14, 14, G, 44)
+	return scaffold(11, 7, 14, 14, G, 44)
 end)
 vault(2)
 shield(2)
@@ -746,12 +809,12 @@ build("B6", "Upper Floor Structure", 3800, function()
 	local list = {}
 	for _, dir in FACE_ORDER do
 		local opts = dir == "S" and { Color = "Glass", Material = Enum.Material.Glass, Transparency = 0.35 } or nil
-		local door = dir == "NW" and { 8, 12 } or nil -- to the Planetarium bridge
+		local door = dir == "NW" and { DOOR_W, DOOR_H } or nil -- to the Planetarium bridge
 		for _, p in rotundaFace(dir == "S" and "GalleryWindow" or "GalleryWall", dir, U, R, door, opts) do
 			table.insert(list, p)
 		end
 	end
-	return concat(list, rotundaFloor("RoofDeck", R, { Color = "Steel", Material = Enum.Material.Metal }), roofParapet())
+	return concat(list, rotundaFloor("RoofDeck", R, { Color = "Steel", Material = Enum.Material.Metal }), roofParapet(), liftPad("LiftPadR", R))
 end, function()
 	return concat(scaffold(RC.X, RC.Z, 52, 52, U, 26), crane(-40, -20, 70, RC.X, RC.Z))
 end)
@@ -787,7 +850,7 @@ build("B9", "Upper Planetarium", 14000, function()
 		Wall("PlanetariumWall", -70, 28.5, -28, 28.5, U, U + 20),
 		Wall("PlanetariumWall", -70, 67.5, -28, 67.5, U, U + 20),
 		Wall("PlanetariumWall", -69.5, 28, -69.5, 68, U, U + 20),
-		Wall("PlanetariumWall", -28.5, 28, -28.5, 68, U, U + 20, { 35 - 48, 8, 12 }), -- door at z = 35
+		Wall("PlanetariumWall", -28.5, 28, -28.5, 68, U, U + 20, { 35 - 48, DOOR_W, DOOR_H }), -- door at z = 35
 		{
 			Slab("PlanetariumFloor", -70, -28, 28, 68, U, { Color = "Concrete" }),
 			Slab("PlanetariumRoof", -70, -28, 28, 68, U + 21, { Color = "Steel", Material = Enum.Material.Metal }),
@@ -811,17 +874,21 @@ vault(4)
 -- in (GameServer lights LabPod1..N) as research is done; the terminal opens the Lab menu.
 build("Lab", "Research Lab", 16000, function()
 	local list = concat(
-		Wall("LabWall", -70, 28.5, -28, 28.5, G, U, { 0, 8, 12 }), -- door at x = -49
-		Wall("LabWall", -70, 67.5, -28, 67.5, G, U),
-		Wall("LabWall", -69.5, 28, -69.5, 68, G, U),
-		Wall("LabWall", -28.5, 28, -28.5, 68, G, U),
+		-- 0.1 in from the Planetarium columns' faces, so they don't z-fight
+		-- entered from the hall's NW door through a short corridor (mikey, 2026-12-05: from
+		-- inside the observatory); no outside door any more
+		Wall("LabWall", -69.9, 28.6, -28.1, 28.6, G, U),
+		Wall("LabWall", -69.9, 67.4, -28.1, 67.4, G, U),
+		Wall("LabWall", -69.4, 28.1, -69.4, 67.9, G, U),
+		Wall("LabWall", -28.6, 28.1, -28.6, 67.9, G, U, { 37.4 - 48, 14.8, DOOR_H }), -- z 30..44.8, where the corridor meets it
+		sideCorridor("NW", -28.1),
 		{
-			Box("LabFloor", -69, -29, 29, 67, G, G + 0.06, { Color = "Plaster" }),
+			Box("LabFloor", -69, -29, 29, 67, G, G + 0.15, { Color = "Plaster" }),
 			Box("LabBench", -40, -32, 40, 58, G, G + 3.5, { Color = "Plaster", Collide = true }),
 			P("LabBenchTop", Vector3.new(8.4, 0.3, 18.4), -36, G + 3.65, 49, { Color = "Steel" }),
 			P("LabTerminal", Vector3.new(6, 5, 1.5), -49, G + 2.5, 64, { Color = "Dark", Collide = true }),
 			P("LabScreen", Vector3.new(5, 3, 0.2), -49, G + 3, 63.2, { Color = "Accent", Material = Enum.Material.Neon }),
-			P("LabSign", Vector3.new(12, 2.4, 0.3), -49, G + 15, 28, { Color = "Accent" }),
+			P("LabSign", Vector3.new(12, 2.4, 0.3), -28, G + 16.5, 37.4, { Color = "Accent", Rot = CFrame.Angles(0, math.rad(90), 0) }),
 			Ball("LabLamp", 2, -49, U - 2.5, 48, { Color = RGB(220, 240, 255), Material = Enum.Material.Neon, Light = 40 }),
 		}
 	)
@@ -835,12 +902,14 @@ end, function()
 end)
 build("B10", "Control Room and Dish Tower", 20000, function()
 	local list = concat(
-		Wall("ControlWall", 28, 26.5, 66, 26.5, G, U, { 34 - 47, 8, 12 }), -- door at x = 34
+		-- entered from the hall's NE door through a short corridor (mikey, 2026-12-05), like the Lab
+		Wall("ControlWall", 28, 26.5, 66, 26.5, G, U),
 		Wall("ControlWall", 28, 63.5, 66, 63.5, G, U),
-		Wall("ControlWall", 28.5, 26, 28.5, 64, G, U),
+		Wall("ControlWall", 28.5, 26, 28.5, 64, G, U, { 36.1 - 45, 16.4, DOOR_H }), -- z 27.9..44.3, where the corridor meets it
+		sideCorridor("NE", 28),
 		Wall("ControlWall", 65.5, 26, 65.5, 64, G, U),
 		{
-			Slab("ControlRoof", 28, 66, 26, 64, U, { Color = "Steel", Material = Enum.Material.Metal }),
+			Slab("ControlRoof", 27.9, 66.1, 25.9, 64.1, U, { Color = "Steel", Material = Enum.Material.Metal }),
 			Box("ControlDeck", 30, 56, 28, 50, U, U + 12, { Color = "Plaster" }),
 			P("ControlDeckWindows", Vector3.new(24, 4, 0.4), 43, U + 7, 27.8, { Color = "Glass", Material = Enum.Material.Glass, Transparency = 0.35 }),
 			Slab("DishTowerTop", 53, 65, 59, 71, G + 54.5, { Color = "Steel", Material = Enum.Material.Metal }),
@@ -968,13 +1037,19 @@ function BaseBuild.StageForLevel(system: string, lv: number)
 end
 
 -- The next buy buttons to show: the first `max` available, unfinished stages in build order
--- (never two on the same spot), plus the Rebirth button whenever the player can rebirth
-function BaseBuild.ActiveStages(data, max: number?)
+-- (never two on the same spot), plus the Rebirth button whenever the player can rebirth.
+-- floorOnly: just the observatory steps, for the floor buttons (mikey, 2026-12-05: personal
+-- upgrades - Speed, pads, Telescope, Refinery, Tractor, Rebirth - are bought only in the
+-- Upgrades tab; buildings and these four observatory systems stay on the floor).
+local FLOOR_SYSTEMS = { Vault = true, Uplink = true, Alarm = true, ShieldGen = true }
+function BaseBuild.ActiveStages(data, max: number?, floorOnly: boolean?)
 	local out = {}
 	local usedSpots = {}
 	local rebirth = nil
 	for _, stage in Stages do
-		if stage.Kind == "Rebirth" then
+		if floorOnly and not (stage.Kind == "Build" or (stage.Kind == "System" and FLOOR_SYSTEMS[stage.System])) then
+			continue
+		elseif stage.Kind == "Rebirth" then
 			if BaseBuild.Progress(data, stage) > 0 then
 				rebirth = stage
 			end

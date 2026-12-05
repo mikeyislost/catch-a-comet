@@ -78,6 +78,10 @@ local function upLevel(data, key: string): number
 	return (data.Upgrades and data.Upgrades[key]) or 0
 end
 
+local function perkLevel(data, key: string): number
+	return data.Perks and data.Perks[key] or 0
+end
+
 local function observatoryLevel(data): number
 	local total = 0
 	for _, def in Config.Upgrades do
@@ -232,6 +236,10 @@ local function refreshAttributes(player: Player)
 	player:SetAttribute("UnlockedTiers", unlockedTiers(data))
 	player:SetAttribute("PityCatches", pityCatches(data))
 	player:SetAttribute("ResearchPoints", data.ResearchPoints or 0)
+	player:SetAttribute("StarCores", data.StarCores or 0)
+	for _, perk in Config.Perks do
+		player:SetAttribute("Perk_" .. perk.Key, perkLevel(data, perk.Key))
+	end
 	local done = {}
 	for key, on in data.Research or {} do
 		if on then
@@ -317,7 +325,7 @@ local function applySpeed(player: Player)
 		return
 	end
 	local data = profile.Data
-	local speed = Config.BaseWalkSpeed + data.SpeedLevel * Config.SpeedPerLevel
+	local speed = Config.BaseWalkSpeed + data.SpeedLevel * Config.SpeedPerLevel + 2 * perkLevel(data, "SwiftBoots")
 	if data.SpeedBoostUntil > now() then
 		speed += data.SpeedBoostAmount
 	end
@@ -466,6 +474,9 @@ local function makeMeteor(lucky: boolean): Part
 		label.Text = lucky and "LUCKY\nmeteor" or "Meteor"
 		label.TextColor3 = glow
 	end
+	if gui then
+		gui.Enabled = false -- no name over unrevealed meteors: a shower's cluster stacked them into a wall of text
+	end
 	return meteor
 end
 
@@ -559,6 +570,9 @@ local function retintComet(comet: Part, rarityName: string)
 	end
 	local gui = comet:FindFirstChildOfClass("BillboardGui")
 	local label = gui and gui:FindFirstChildOfClass("TextLabel")
+	if gui then
+		gui.Enabled = true
+	end
 	if label then
 		label.TextColor3 = rarity.Color
 		label.Text = ("%s\n+%s/s"):format(rarityName, Config.FormatNumber(rarity.Rate))
@@ -733,7 +747,7 @@ function pickUp(player: Player, comet: Part)
 			-- Reveal: roll from the grabber's own drop table. The rarity sticks from now on,
 			-- through bonks, drops and steals.
 			local data = profile.Data
-			local luck = (comet:GetAttribute("Luck") or 1) + Config.UplinkLuckPerLevel * upLevel(data, "Uplink")
+			local luck = ((comet:GetAttribute("Luck") or 1) + Config.UplinkLuckPerLevel * upLevel(data, "Uplink")) * (1 + 0.05 * perkLevel(data, "LuckySky"))
 			local rarityName = rollRarity(data, luck)
 			-- Telescope: +3% per level to bump it one more tier (never past what you've unlocked)
 			local idx = Config.RarityIndex(rarityName)
@@ -1075,6 +1089,42 @@ end
 
 -- Builds whatever the player's data says is built, adding only what's new and removing
 -- what isn't built any more (Rebirth). animate = a purchase: tween the new pieces in.
+-- Hall doorways that stay closed until the room behind them is built
+local DOOR_PLUGS = { LabDoorPlug = "Lab", ControlDoorPlug = "B10" }
+
+-- Lift in the rotunda: up goes ground -> gallery -> dome room; down always goes to the ground
+local LIFT_UP = { LiftPadG = "LiftPadU", LiftPadU = "LiftPadR" }
+local function addLiftPrompts(plot, pad: BasePart)
+	local function prompt(text: string, target: string, key: Enum.KeyCode, pad2: Enum.KeyCode, offset: Vector2)
+		local pr = Instance.new("ProximityPrompt")
+		pr.ActionText = text
+		pr.ObjectText = "Lift"
+		pr.HoldDuration = 0
+		pr.MaxActivationDistance = 8
+		pr.RequiresLineOfSight = false
+		pr.KeyboardKeyCode = key
+		pr.GamepadKeyCode = pad2
+		pr.UIOffset = offset
+		pr.Parent = pad
+		pr.Triggered:Connect(function(who)
+			local dest = plot.UpgradeVisuals:FindFirstChild(target) :: BasePart?
+			local root = getRoot(who)
+			if not dest then
+				Notify:FireClient(who, "Build the Upper Floor Structure to reach the dome room.")
+			elseif root and who.Character then
+				who.Character:PivotTo(CFrame.new(dest.Position + Vector3.new(0, 4, 0)) * root.CFrame.Rotation)
+			end
+		end)
+	end
+	if LIFT_UP[pad.Name] then
+		prompt("Ride up", LIFT_UP[pad.Name], Enum.KeyCode.E, Enum.KeyCode.ButtonX, Vector2.zero)
+	end
+	if pad.Name ~= "LiftPadG" then
+		local both = pad.Name == "LiftPadU" -- two prompts: stack them and use different keys
+		prompt("Ride down", "LiftPadG", both and Enum.KeyCode.F or Enum.KeyCode.E, both and Enum.KeyCode.ButtonY or Enum.KeyCode.ButtonX, both and Vector2.new(0, 80) or Vector2.zero)
+	end
+end
+
 function renderBase(player: Player, animate: boolean?)
 	local plot = playerPlot[player]
 	local profile = PlayerData.Get(player)
@@ -1132,6 +1182,13 @@ function renderBase(player: Player, animate: boolean?)
 			p.Material = lit and Enum.Material.Neon or Enum.Material.Glass
 			p.Color = lit and Color3.fromRGB(120, 230, 255) or BaseBuild.Palette.Glass
 			p.Transparency = lit and 0.15 or 0.4
+		elseif DOOR_PLUGS[p.Name] and p:IsA("BasePart") then
+			local open = data.Built ~= nil and data.Built[DOOR_PLUGS[p.Name]] == true -- the hall's door opens once its room exists
+			p.Transparency = open and 1 or 0
+			p.CanCollide = not open
+			p.CanQuery = not open
+		elseif string.match(p.Name, "^LiftPad%u$") and p:IsA("BasePart") and not p:FindFirstChildOfClass("ProximityPrompt") then
+			addLiftPrompts(plot, p)
 		elseif p.Name == "LabTerminal" and not p:FindFirstChildOfClass("ProximityPrompt") then
 			local prompt = Instance.new("ProximityPrompt")
 			prompt.ActionText = "Research"
@@ -1140,6 +1197,21 @@ function renderBase(player: Player, animate: boolean?)
 			prompt.MaxActivationDistance = 10
 			prompt.RequiresLineOfSight = false
 			prompt.Parent = p
+			-- same look as the buy-button labels
+			local gui = Instance.new("BillboardGui")
+			gui.Size = UDim2.fromOffset(180, 56)
+			gui.StudsOffset = Vector3.new(0, 4.5, 0)
+			gui.MaxDistance = 60
+			gui.Parent = p
+			local text = Instance.new("TextLabel")
+			text.Size = UDim2.fromScale(1, 1)
+			text.BackgroundTransparency = 1
+			text.TextScaled = true
+			text.Font = Enum.Font.GothamBlack
+			text.TextColor3 = Color3.new(1, 1, 1)
+			text.TextStrokeTransparency = 0.1
+			text.Text = "Research Lab\nPress E to research"
+			text.Parent = gui
 			prompt.Triggered:Connect(function(who)
 				if who == player then
 					Fx:FireClient(who, "OpenLab")
@@ -1709,6 +1781,30 @@ local function tryBuy(player: Player, cost: number): boolean
 	return true
 end
 
+-- The rebirth itself (requirements and cost are checked by the caller; admin Force Rebirth skips them)
+local function doRebirth(player: Player, data)
+	dropComet(player)
+	-- Reset the run; cosmetics, Comet Index, Robux items, settings and TotalEarned are kept
+	data.Rebirths = (data.Rebirths or 0) + 1
+	data.StarCores = (data.StarCores or 0) + Config.StarCoresFor(data.Rebirths)
+	data.Stardust = 0
+	data.SpeedLevel = 0
+	data.Pads = math.min(Config.MaxPads, Config.StartPads + perkLevel(data, "HeadStart"))
+	data.Comets = {}
+	data.Upgrades = {}
+	data.Built = {} -- the observatory goes back to a bare slab
+	renderPlot(player)
+	applySpeed(player)
+	local plot = playerPlot[player]
+	if plot then
+		Fx:FireAllClients("Build", plot.Deposit.Position, Color3.fromRGB(200, 120, 255))
+	end
+	Fx:FireClient(player, "Shower")
+	notifyAll(("%s REBIRTHED! Rebirth %d"):format(player.DisplayName, data.Rebirths), "Big")
+	Notify:FireClient(player, ("+%d Star Cores! Spend them in the Rebirth Shop."):format(Config.StarCoresFor(data.Rebirths)), "Good")
+	task.spawn(PlayerData.Save, player)
+end
+
 local function handleRequest(player: Player, action: unknown, arg: unknown, arg2: unknown)
 	local profile = PlayerData.Get(player)
 	if not profile or type(action) ~= "string" then
@@ -1830,24 +1926,7 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 		elseif data.Stardust < cost then
 			Notify:FireClient(player, "Not enough Stardust to rebirth!", "NotEnough")
 		else
-			dropComet(player)
-			-- Reset the run; cosmetics, Comet Index, Robux items, settings and TotalEarned are kept
-			data.Rebirths = (data.Rebirths or 0) + 1
-			data.Stardust = 0
-			data.SpeedLevel = 0
-			data.Pads = Config.StartPads
-			data.Comets = {}
-			data.Upgrades = {}
-			data.Built = {} -- the observatory goes back to a bare slab
-			renderPlot(player)
-			applySpeed(player)
-			local plot = playerPlot[player]
-			if plot then
-				Fx:FireAllClients("Build", plot.Deposit.Position, Color3.fromRGB(200, 120, 255))
-			end
-			Fx:FireClient(player, "Shower")
-			notifyAll(("%s REBIRTHED! Rebirth %d"):format(player.DisplayName, data.Rebirths), "Big")
-			task.spawn(PlayerData.Save, player)
+			doRebirth(player, data)
 		end
 	elseif action == "Research" then
 		local def = type(arg) == "string" and Config.GetResearch(arg) or nil
@@ -1877,6 +1956,37 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 			Fx:FireClient(player, "Upgrade")
 			renderBase(player, true)
 			renderPlot(player)
+		end
+	elseif action == "DropComet" then
+		-- let go of a carried comet where you stand (anyone can grab it again)
+		if carrying[player] then
+			dropComet(player)
+			applySpeed(player)
+		else
+			Notify:FireClient(player, "You aren't carrying a comet.")
+		end
+	elseif action == "BuyPerk" then
+		local perk = type(arg) == "string" and Config.GetPerk(arg) or nil
+		if not perk then
+			return
+		end
+		data.Perks = data.Perks or {}
+		local lv = perkLevel(data, perk.Key)
+		local cost = Config.PerkCost(perk, lv)
+		if lv >= perk.Max then
+			Notify:FireClient(player, perk.Name .. " is maxed out!")
+		elseif (data.StarCores or 0) < cost then
+			Notify:FireClient(player, ("Not enough Star Cores! (%d/%d) Rebirth to earn more."):format(data.StarCores or 0, cost), "NotEnough")
+		else
+			data.StarCores -= cost
+			data.Perks[perk.Key] = lv + 1
+			if perk.Key == "HeadStart" and data.Pads < Config.MaxPads then
+				data.Pads += 1 -- the pad this run too, not only from the next one
+				renderPlot(player)
+			end
+			applySpeed(player)
+			Fx:FireClient(player, "Upgrade")
+			Notify:FireClient(player, ("%s is now level %d!"):format(perk.Name, lv + 1), "Good")
 		end
 	elseif action == "TutorialDone" then
 		data.TutorialDone = true
@@ -1992,12 +2102,14 @@ local function buildPlotExtras(plot)
 		topText.Size = UDim2.fromScale(0.9, 0.5)
 		topText.Position = UDim2.fromScale(0.05, 0.25)
 
-		-- Name + price label: the client enables it only on the nearest button within 18 studs
+		-- Name + price label: the client shows it on its owner's buttons (small, readable across
+		-- the lot and through walls) and big on the nearest button
 		local gui = Instance.new("BillboardGui")
 		gui.Name = "NearLabel"
 		gui.Size = UDim2.fromOffset(180, 56)
 		gui.StudsOffset = Vector3.new(0, 3.5, 0)
-		gui.MaxDistance = 40
+		gui.MaxDistance = 150
+		gui.AlwaysOnTop = true
 		gui.Enabled = false
 		gui.Parent = pad
 		local label = textLabel(gui, Enum.Font.GothamBlack)
@@ -2110,7 +2222,7 @@ function refreshBaseExtras(player: Player?, emptyPlot)
 	local profile = player and PlayerData.Get(player)
 	local data = profile and profile.Data
 
-	local stages = data and BaseBuild.ActiveStages(data, 3) or {}
+	local stages = data and BaseBuild.ActiveStages(data, 3, true) or {}
 	for i, b in extras.Buttons do
 		local stage = stages[i]
 		b.Stage = stage
@@ -2131,6 +2243,7 @@ function refreshBaseExtras(player: Player?, emptyPlot)
 			pad.Material = afford and Enum.Material.Neon or Enum.Material.SmoothPlastic
 			b.Top.Enabled = true
 			b.TopText.Text = Config.FormatNumber(cost)
+			pad:SetAttribute("Cost", cost) -- the client marks the cheapest button as "next"
 			b.Label.Text = ("%s\n%s Stardust"):format(stageTitle(data, stage), Config.FormatNumber(cost))
 			b.Label.TextColor3 = afford and Color3.new(1, 1, 1) or Color3.fromRGB(200, 200, 215)
 		else
@@ -2140,6 +2253,7 @@ function refreshBaseExtras(player: Player?, emptyPlot)
 			pad.CFrame = plot.Origin * CFrame.new(0, -10, 0)
 			b.Top.Enabled = false
 			b.Label.Text = ""
+			pad:SetAttribute("Cost", nil)
 		end
 	end
 
@@ -2217,6 +2331,13 @@ local function onPlayerAdded(player: Player)
 	local data = profile.Data
 	-- Saves from before the expanding base: count everything up to their progress as built
 	BaseBuild.Migrate(data)
+	-- Rebirths from before the Rebirth Shop pay their Star Cores now (3 + n each)
+	if data.StarCores == nil then
+		data.StarCores = 0
+		for n = 1, data.Rebirths or 0 do
+			data.StarCores += Config.StarCoresFor(n)
+		end
+	end
 
 	-- Offline earnings
 	if data.LastOnline > 0 then
@@ -2373,6 +2494,13 @@ AdminApi.Map = Map
 AdminApi.IncomeRate = incomeRate
 AdminApi.StageCost = stageCost
 AdminApi.HandleRequest = handleRequest
+AdminApi.ForceRebirth = function(player: Player)
+	local data = PlayerData.Get(player)
+	if data then
+		doRebirth(player, data.Data)
+		refreshAttributes(player)
+	end
+end
 AdminApi.StartShower = startShower
 AdminApi.EquipCosmetic = equipCosmetic
 AdminApi.PlotOf = function(player: Player)
