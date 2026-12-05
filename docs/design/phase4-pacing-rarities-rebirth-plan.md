@@ -117,7 +117,7 @@ Later variety at low cost: variants (Shiny ×2, Golden ×5) on any tier. That gi
 
 Each rebirth pays **Star Cores**: 3 + the rebirth number, so 4, 5, 6 and so on. Higher bounties pay a few extra Star Cores.
 
-The +25% income per rebirth is replaced by the sliding table plus the perks. Nobody has rebirthed for real yet, so there are no saves to migrate.
+**Decided (mikey, 2026-12-05):** the flat +25% income per rebirth is gone, and it was removed from the game the same day. The income bonus is now the Core Engine perk, bought with Star Cores. Nobody has rebirthed for real yet, so there are no saves to migrate. Until Rebirth Shop v1 is built, a rebirth gives no reward, and the dialog says the shop is coming soon.
 
 | Perk | Effect per level | Cost (Star Cores) | Max |
 |---|---|---|---|
@@ -132,6 +132,7 @@ The +25% income per rebirth is replaced by the sliding table plus the perks. Nob
 | Quick Shield | Free shield recharges 10 s faster | 1 | 5 |
 | Collector | +1% income per Index entry found | 3 | 3 |
 | Night Shift | +10% offline rate | 2 | 3 |
+| Core Engine | +10% income, permanent (replaces the old +25% per rebirth) | 2, 3, 4 … | 10 |
 | Exclusives | Rebirth-only dome, trail, title | 5 each | 1 |
 
 **Something new every rebirth:**
@@ -156,4 +157,4 @@ The +25% income per rebirth is replaced by the sliding table plus the perks. Nob
 - ~~Rebirth currency name~~ Decided: **Star Cores**.
 - Are the rarity names OK, especially Celestial, Nebula, Quasar, Supernova, Void and Singularity?
 - ~~Research room name~~ Decided: **Research Lab**, a room inside the observatory.
-- Is it OK to remove the +25% income per rebirth in favour of the sliding table plus perks?
+- ~~+25% per rebirth~~ Decided: dropped. The income bonus is the Core Engine perk.

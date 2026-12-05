@@ -437,7 +437,7 @@ for i, def in Config.Upgrades do
 		Request:FireServer("BuyUpgrade", def.Key)
 	end)
 end
-upgradeRow(50, "Rebirth", "Reset your run for a permanent +25% income", function()
+upgradeRow(50, "Rebirth", "Reset your run. Star Cores and the Rebirth Shop are coming soon", function()
 	openRebirthConfirm()
 end)
 
@@ -508,7 +508,7 @@ local function refreshUpgrades()
 
 	local rebirths = player:GetAttribute("Rebirths") or 0
 	local rebirthRow = upgradeRows.Rebirth
-	rebirthRow.Title.Text = ("Rebirth  #%d  (x%.2f now)"):format(rebirths + 1, 1 + Config.RebirthBonus * rebirths)
+	rebirthRow.Title.Text = ("Rebirth  #%d"):format(rebirths + 1)
 	if player:GetAttribute("RebirthReady") then
 		setPrice(rebirthRow.Button, player:GetAttribute("RebirthCost") or 0, money)
 	else
@@ -876,14 +876,12 @@ local rebirthYes = button(rebirthBody, "REBIRTH", UDim2.new(0.48, 0, 0, 64), UDi
 local rebirthNo = button(rebirthBody, "Not yet", UDim2.new(0.48, 0, 0, 64), UDim2.new(0.52, 0, 0, 190), COLORS.Bad)
 
 openRebirthConfirm = function()
-	local rebirths = player:GetAttribute("Rebirths") or 0
 	if not player:GetAttribute("RebirthReady") then
 		toast(("Rebirth unlocks at Observatory Lv %d with %d pads."):format(Config.RebirthMinObsLevel, Config.RebirthMinPads), "Bad")
 		return
 	end
-	rebirthText.Text = ("Reset your Stardust, Speed, pads and upgrades.\nKeep your cosmetics, Comet Index and Robux items.\n\nCost: %s Stardust\nIncome after: x%.2f forever"):format(
-		Config.FormatNumber(player:GetAttribute("RebirthCost") or 0),
-		1 + Config.RebirthBonus * (rebirths + 1)
+	rebirthText.Text = ("Reset your Stardust, Speed, pads and upgrades.\nKeep your cosmetics, Comet Index and Robux items.\n\nCost: %s Stardust\nStar Cores and the Rebirth Shop: coming soon"):format(
+		Config.FormatNumber(player:GetAttribute("RebirthCost") or 0)
 	)
 	showWindow(rebirthWindow)
 end

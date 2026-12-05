@@ -91,8 +91,7 @@ local function incomeRate(data): number
 		total += Config.GetRarity(rarityName).Rate
 	end
 	-- Stardust Refinery: +10% per level
-	-- Rebirth: +25% per rebirth (additive)
-	return total * (1 + 0.1 * upLevel(data, "Refinery")) * (1 + Config.RebirthBonus * (data.Rebirths or 0))
+	return total * (1 + 0.1 * upLevel(data, "Refinery"))
 end
 
 -- Cosmetics data helpers --------------------------------------------------------
@@ -1710,7 +1709,7 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 				Fx:FireAllClients("Build", plot.Deposit.Position, Color3.fromRGB(200, 120, 255))
 			end
 			Fx:FireClient(player, "Shower")
-			notifyAll(("%s REBIRTHED! Rebirth %d: income x%.2f forever"):format(player.DisplayName, data.Rebirths, 1 + Config.RebirthBonus * data.Rebirths), "Big")
+			notifyAll(("%s REBIRTHED! Rebirth %d"):format(player.DisplayName, data.Rebirths), "Big")
 			task.spawn(PlayerData.Save, player)
 		end
 	elseif action == "TutorialDone" then

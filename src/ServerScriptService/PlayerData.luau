@@ -28,7 +28,7 @@ local function defaultData()
 	return {
 		Stardust = 0,
 		TotalEarned = 0,        -- lifetime Stardust earned (leaderboard stat, never goes down)
-		Rebirths = 0,           -- each one is a permanent income bonus (Config.RebirthBonus)
+		Rebirths = 0,           -- each one pays Star Cores for the Rebirth Shop (Phase 4)
 		SpeedLevel = 0,
 		Pads = Config.StartPads,
 		Comets = {},            -- list of rarity names, one per filled pad

@@ -194,8 +194,8 @@ end
 -- A comet bumped off a full base (or sold) is worth this many seconds of its income.
 Config.ReplaceSellSeconds = 30
 
--- Rebirth: reset Stardust, pads and upgrades for a permanent income bonus
-Config.RebirthBonus = 0.25        -- +25% income per rebirth (additive)
+-- Rebirth: reset Stardust, pads and upgrades. The reward is Star Cores for the
+-- Rebirth Shop (Phase 4, not built yet); there is no flat income bonus any more.
 Config.RebirthBaseCost = 500000   -- Stardust needed for the first rebirth (GUESS)
 Config.RebirthCostGrowth = 3      -- each rebirth costs 3x the last
 Config.RebirthMinObsLevel = 20    -- the base must be built out first...
