@@ -772,7 +772,7 @@ local function openCustomize()
 end
 
 -------------------------------------------------------------------------------
--- Settings menu: High Detail (off by default on phones), Overall, Game and Music Volume
+-- Settings menu: High Detail (off by default on phones), Main, Sound Effects and Music Volume
 -------------------------------------------------------------------------------
 
 local UserInputService = game:GetService("UserInputService")
@@ -926,7 +926,7 @@ local function sliderRow(y: number, title: string, get: () -> number, set: (numb
 	return paint
 end
 
-local paintMasterVolume = sliderRow(76, "Overall Volume", function()
+local paintMasterVolume = sliderRow(76, "Main Volume", function()
 	return masterVolume
 end, function(v, done)
 	masterVolume = v
@@ -936,7 +936,7 @@ end, function(v, done)
 		Request:FireServer("SetSetting", "MasterVolume", v)
 	end
 end)
-local paintGameVolume = sliderRow(152, "Game Volume", function()
+local paintGameVolume = sliderRow(152, "Sound Effects Volume", function()
 	return gameVolume
 end, function(v, done)
 	gameVolume = v
