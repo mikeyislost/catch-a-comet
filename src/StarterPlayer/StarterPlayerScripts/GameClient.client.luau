@@ -76,7 +76,7 @@ local function play(name: string)
 	end
 end
 
--- Background music: Config.Audio.Music in order, on a loop (nothing until a track is added)
+-- Background music: Config.Audio.Music in order, on a loop; the music player (top right) controls it
 local music = Instance.new("Sound")
 music.Name = "Music"
 music.Parent = SoundService
@@ -84,16 +84,6 @@ local function applyMusicVolume()
 	music.Volume = Config.Audio.MusicLevel * musicVolume * masterVolume
 end
 applyMusicVolume()
-task.spawn(function()
-	local tracks = Config.Audio.Music
-	local i = 0
-	while #tracks > 0 do
-		i = i % #tracks + 1
-		music.SoundId = tracks[i]
-		music:Play()
-		music.Ended:Wait()
-	end
-end)
 
 local function shake(strength: number, duration: number)
 	local character = player.Character
@@ -213,6 +203,96 @@ stardustLabel.TextXAlignment = Enum.TextXAlignment.Left
 local rateLabel = label(currencyPanel, "+0/s", UDim2.new(1, -80, 0, 22), UDim2.fromOffset(12, 42), COLORS.Muted)
 rateLabel.TextXAlignment = Enum.TextXAlignment.Left
 local plusButton = button(currencyPanel, "+", UDim2.fromOffset(54, 54), UDim2.new(1, -62, 0, 8), COLORS.Good)
+
+-------------------------------------------------------------------------------
+-- Top-right: music player (current track's cover, name and artist; previous, play/pause, next)
+-------------------------------------------------------------------------------
+
+local musicPanel = Instance.new("Frame")
+musicPanel.Name = "MusicPlayer"
+musicPanel.AnchorPoint = Vector2.new(1, 0)
+musicPanel.Size = UDim2.fromOffset(260, 118)
+musicPanel.BackgroundColor3 = COLORS.Panel
+musicPanel.BackgroundTransparency = 0.15
+musicPanel.Parent = screen
+corner(musicPanel, 14)
+stroke(musicPanel, COLORS.Button, 2)
+
+local trackCover = Instance.new("ImageLabel")
+trackCover.Size = UDim2.fromOffset(56, 56)
+trackCover.Position = UDim2.fromOffset(8, 8)
+trackCover.BackgroundColor3 = COLORS.Button
+trackCover.ScaleType = Enum.ScaleType.Crop
+trackCover.Parent = musicPanel
+corner(trackCover, 10)
+local coverNote = label(trackCover, "♪", UDim2.fromScale(1, 1), UDim2.fromScale(0, 0)) -- shown when the track has no cover
+local trackName = label(musicPanel, "", UDim2.new(1, -80, 0, 30), UDim2.fromOffset(72, 8))
+trackName.TextXAlignment = Enum.TextXAlignment.Left
+trackName.TextTruncate = Enum.TextTruncate.AtEnd
+local trackArtist = label(musicPanel, "", UDim2.new(1, -80, 0, 22), UDim2.fromOffset(72, 40), COLORS.Muted)
+trackArtist.TextXAlignment = Enum.TextXAlignment.Left
+trackArtist.TextTruncate = Enum.TextTruncate.AtEnd
+local prevButton = button(musicPanel, "◀◀", UDim2.fromOffset(70, 40), UDim2.fromOffset(12, 70), COLORS.Panel)
+local playButton = button(musicPanel, "❚❚", UDim2.fromOffset(84, 40), UDim2.fromOffset(88, 70), COLORS.Button)
+local nextButton = button(musicPanel, "▶▶", UDim2.fromOffset(70, 40), UDim2.fromOffset(178, 70), COLORS.Panel)
+
+-- Each track: { Id = "rbxassetid://...", Name = "...", Artist = "...", Icon = "rbxassetid://..." (optional) }
+local tracks = Config.Audio.Music
+local trackIndex = 1
+local musicPaused = false
+
+local function paintMusicPlayer()
+	local t = tracks[trackIndex]
+	trackName.Text = t and t.Name or "No music yet"
+	trackArtist.Text = t and t.Artist or "Tracks coming soon"
+	trackCover.Image = t and t.Icon or ""
+	coverNote.Visible = trackCover.Image == ""
+	playButton.Text = musicPaused and "▶" or "❚❚"
+	for _, b in { prevButton, playButton, nextButton } do
+		b.AutoButtonColor = #tracks > 0
+		b.TextTransparency = #tracks > 0 and 0 or 0.6
+	end
+end
+
+local function playTrack(i: number)
+	if #tracks == 0 then
+		return
+	end
+	trackIndex = (i - 1) % #tracks + 1
+	music:Stop()
+	music.SoundId = tracks[trackIndex].Id
+	music.TimePosition = 0
+	if not musicPaused then
+		music:Play()
+	end
+	paintMusicPlayer()
+end
+
+music.Ended:Connect(function()
+	playTrack(trackIndex + 1)
+end)
+prevButton.MouseButton1Click:Connect(function()
+	playTrack(trackIndex - 1)
+end)
+nextButton.MouseButton1Click:Connect(function()
+	playTrack(trackIndex + 1)
+end)
+playButton.MouseButton1Click:Connect(function()
+	if #tracks == 0 then
+		return
+	end
+	musicPaused = not musicPaused
+	if musicPaused then
+		music:Pause()
+	elseif music.TimePosition > 0 then
+		music:Resume()
+	else
+		music:Play()
+	end
+	paintMusicPlayer()
+end)
+paintMusicPlayer()
+playTrack(1)
 
 -------------------------------------------------------------------------------
 -- Top-center: shower countdown + toasts
@@ -605,6 +685,11 @@ local function applyLayout()
 	local k = compact and math.clamp(vp.Y / 560, 0.55, 0.8) or 1
 
 	scaleOf(currencyPanel).Scale = k
+
+	-- music player: top right; on desktop it sits left of Roblox's player list (leaderboard),
+	-- on phones the player list starts closed, so it goes to the corner
+	musicPanel.Position = UDim2.new(1, compact and -8 or -236, 0, compact and 8 or 12)
+	scaleOf(musicPanel).Scale = k
 
 	showerLabel.AnchorPoint = Vector2.new(0.5, 0)
 	showerLabel.Position = UDim2.new(0.5, 0, 0, compact and 6 or 12)

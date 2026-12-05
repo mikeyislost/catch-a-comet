@@ -38,6 +38,8 @@ Config.Audio = {
 	DefaultGameVolume = 0.5,
 	DefaultMusicVolume = 0.3,
 	MusicLevel = 0.5, -- music's own level before the player's Music Volume
+	-- the music player's playlist, in order: { Id = "rbxassetid://...", Name = "Song", Artist = "Artist",
+	-- Icon = "rbxassetid://..." (cover image, optional) }. Empty = the player shows "No music yet".
 	Music = {},
 }
 
