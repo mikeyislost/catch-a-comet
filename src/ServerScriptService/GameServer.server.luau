@@ -12,6 +12,7 @@ local Config = require(ReplicatedStorage:WaitForChild("Config"))
 local PlayerData = require(script.Parent:WaitForChild("PlayerData"))
 local MapBuilder = require(script.Parent:WaitForChild("MapBuilder"))
 local BaseBuild = require(script.Parent:WaitForChild("BaseBuild"))
+local AdminApi = require(script.Parent:WaitForChild("AdminApi"))
 
 local Map = MapBuilder.Build()
 require(script.Parent:WaitForChild("Leaderboards")).Start(Map.Hub and Map.Hub.BoardSlots)
@@ -91,7 +92,7 @@ local function incomeRate(data): number
 		total += Config.GetRarity(rarityName).Rate
 	end
 	-- Stardust Refinery: +10% per level
-	return total * (1 + 0.1 * upLevel(data, "Refinery"))
+	return total * (1 + 0.1 * upLevel(data, "Refinery")) * (AdminApi.IncomeMult[data] or 1)
 end
 
 -- Cosmetics data helpers --------------------------------------------------------
@@ -532,13 +533,13 @@ local function randomArenaPoint(rarityName: string?): Vector3
 	return Vector3.new(math.cos(a) * r, 2.5, math.sin(a) * r)
 end
 
-local function spawnComet(luck: number, ignoreCap: boolean?)
+local function spawnComet(luck: number, ignoreCap: boolean?, forcedRarity: string?)
 	if not ignoreCap and arenaCometCount >= Config.MaxCometsInArena then
 		return
 	end
 	arenaCometCount += 1
 
-	local rarityName = rollRarity(luck)
+	local rarityName = forcedRarity or rollRarity(luck)
 	local rarity = Config.GetRarity(rarityName)
 	local target = randomArenaPoint(rarityName)
 
@@ -1579,6 +1580,7 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 		return
 	end
 	local data = profile.Data
+	local stardustBefore = data.Stardust
 
 	if action == "Ready" then
 		if data.PendingOffline > 0 then
@@ -1714,6 +1716,12 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 		end
 	elseif action == "TutorialDone" then
 		data.TutorialDone = true
+	end
+
+	-- Admin pacing measurement: log every purchase (Stardust went down) with a timestamp
+	local pace = AdminApi.Pacing[player]
+	if pace and data.Stardust < stardustBefore then
+		table.insert(pace, { T = os.clock(), Action = action .. (type(arg) == "string" and " " .. arg or ""), Cost = stardustBefore - data.Stardust })
 	end
 
 	refreshAttributes(player)
@@ -2142,7 +2150,9 @@ task.spawn(function()
 	end
 	while true do
 		task.wait(Config.DropInterval)
-		spawnComet(1)
+		if not AdminApi.DropsPaused then
+			spawnComet(1)
+		end
 	end
 end)
 
@@ -2196,6 +2206,30 @@ task.spawn(function()
 		end
 	end
 end)
+
+-- Hooks for the Admin script (server-only; the Admin script checks who may use them)
+AdminApi.Map = Map
+AdminApi.IncomeRate = incomeRate
+AdminApi.StageCost = stageCost
+AdminApi.HandleRequest = handleRequest
+AdminApi.StartShower = startShower
+AdminApi.EquipCosmetic = equipCosmetic
+AdminApi.PlotOf = function(player: Player)
+	return playerPlot[player]
+end
+AdminApi.SpawnComet = function(rarityName: string)
+	spawnComet(1, true, rarityName)
+end
+AdminApi.SetShield = function(player: Player, on: boolean)
+	freeShieldUntil[player] = on and now() + 3600 or 0
+	refreshAttributes(player)
+end
+AdminApi.Refresh = function(player: Player)
+	dropComet(player)
+	renderPlot(player)
+	applySpeed(player)
+	refreshAttributes(player)
+end
 
 -- Autosave
 task.spawn(function()

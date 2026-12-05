@@ -237,6 +237,10 @@ Config.StardustPacks = {
 	StardustL = { Seconds = 28800, Min = 15000 },
 }
 
+-- Admin panel: always on in Studio for UserIds in ServerScriptService.AdminList.
+-- On live servers it stays off unless this is true (and the player is on that list).
+Config.AdminEnabled = false
+
 -- After this many "not enough Stardust" misses in a session, open the shop directly.
 Config.MissesBeforeShop = 3
 

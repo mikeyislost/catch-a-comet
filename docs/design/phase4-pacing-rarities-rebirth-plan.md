@@ -187,6 +187,21 @@ What it says:
 
 Limits: no stealing or bonking, no offline earnings, perfect buying, and the trip time is a rough estimate (160 studs each way). Check against the timed playtest.
 
+## Admin panel v1 (Phase 4 testing tool, built 2026-12-05)
+
+- **Opening it:** F8 or the ADMIN button. Only shown to players the server marks as admin: the UserId must be in `ServerScriptService.AdminList` (kept out of git), and the server must be Studio or have `Config.AdminEnabled = true`.
+- **Server-side checks:** every command goes through one RemoteFunction, and the server re-checks it with types and ranges clamped. Requests from non-admins are refused and logged.
+- **Logging:** every action is printed and appended to the `CatchAComet_AdminLog` DataStore (last 200).
+- **Sandbox:** any change to a player's data switches saving off for that player's session, so tests never overwrite a real save. "Reset my save" is a session-only fresh start, behind a confirm click.
+- **Commands:**
+  - Player: set or add Stardust, set any upgrade or Speed level, set pads, jump to build step N, force Rebirth (server checks still apply)
+  - Drops: spawn a comet of a rarity, start a shower, pause drops, set the drop interval, shield on or off, income multiplier
+  - Testing: teleport to the crater or a base, next-buy timer, High Detail toggle, pacing measurement (time between purchases)
+  - Server: player count, parts per plot, Config values
+  - Cosmetics: unlock and equip any item for yourself
+
+![Admin panel v1](admin-panel-v1.jpg)
+
 ## Build order (Phase 4)
 
 1. Economy sim and cost table, then re-price pads, upgrades, build steps and rebirth.
