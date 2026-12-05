@@ -2,7 +2,7 @@
 -- Expanding observatory v2: the whole base is the observatory (Eli's v2 plan, 2026-12-05,
 -- docs/design/expanding-observatory-v2-plan.md). Greybox pass with the hybrid intake (option A).
 --
--- 76 ordered steps: 11 buildings (B1..B11), every pad / Speed / upgrade level as its own
+-- 77 ordered steps: 12 buildings (B1..B11 and the Research Lab), every pad / Speed / upgrade level as its own
 -- step, then Rebirth. Each step knows its buy-button spot, price or upgrade level, its
 -- prerequisite (the latest building before it) and the greybox pieces it adds. Buildings
 -- also have a scaffold set that shows while they are the next thing to build and is
@@ -98,6 +98,7 @@ BaseBuild.Spots = {
 	B9 = Vector3.new(-40, G, 24),
 	B10 = Vector3.new(30, G, 23),
 	B11 = Vector3.new(8, G, 26),
+	Lab = Vector3.new(-58, G, 24), -- outside the Research Lab door, under the Planetarium
 	Rebirth = Vector3.new(30, FLOOR, -77),
 }
 for i, p in BaseBuild.PadPositions do
@@ -639,7 +640,7 @@ local function uplink(lv: number)
 	end)
 end
 
--- The order below is Eli's unlock table (steps 1-76)
+-- The order below is Eli's unlock table (steps 1-76), plus the Research Lab after B9
 
 build("B1", "Survey Foundation", 250, function()
 	local p1 = BaseBuild.PadPositions[1]
@@ -806,6 +807,32 @@ telescope(5)
 alarm(3)
 shield(4)
 vault(4)
+-- Research Lab (Phase 4): the ground floor under the Planetarium, walled in. The pods fill
+-- in (GameServer lights LabPod1..N) as research is done; the terminal opens the Lab menu.
+build("Lab", "Research Lab", 16000, function()
+	local list = concat(
+		Wall("LabWall", -70, 28.5, -28, 28.5, G, U, { 0, 8, 12 }), -- door at x = -49
+		Wall("LabWall", -70, 67.5, -28, 67.5, G, U),
+		Wall("LabWall", -69.5, 28, -69.5, 68, G, U),
+		Wall("LabWall", -28.5, 28, -28.5, 68, G, U),
+		{
+			Box("LabFloor", -69, -29, 29, 67, G, G + 0.06, { Color = "Plaster" }),
+			Box("LabBench", -40, -32, 40, 58, G, G + 3.5, { Color = "Plaster", Collide = true }),
+			P("LabBenchTop", Vector3.new(8.4, 0.3, 18.4), -36, G + 3.65, 49, { Color = "Steel" }),
+			P("LabTerminal", Vector3.new(6, 5, 1.5), -49, G + 2.5, 64, { Color = "Dark", Collide = true }),
+			P("LabScreen", Vector3.new(5, 3, 0.2), -49, G + 3, 63.2, { Color = "Accent", Material = Enum.Material.Neon }),
+			P("LabSign", Vector3.new(12, 2.4, 0.3), -49, G + 15, 28, { Color = "Accent" }),
+			Ball("LabLamp", 2, -49, U - 2.5, 48, { Color = RGB(220, 240, 255), Material = Enum.Material.Neon, Light = 40 }),
+		}
+	)
+	for i, z in { 36, 44, 52, 60 } do
+		table.insert(list, Cyl("LabPodBase", 1, 4, -63, G, z, { Color = "Steel", Collide = true }))
+		table.insert(list, Cyl("LabPod" .. i, 6, 3, -63, G + 1, z, { Color = "Glass", Material = Enum.Material.Glass, Transparency = 0.4 }))
+	end
+	return list
+end, function()
+	return scaffold(-49, 48, 42, 40, G, 22)
+end)
 build("B10", "Control Room and Dish Tower", 20000, function()
 	local list = concat(
 		Wall("ControlWall", 28, 26.5, 66, 26.5, G, U, { 34 - 47, 8, 12 }), -- door at x = 34

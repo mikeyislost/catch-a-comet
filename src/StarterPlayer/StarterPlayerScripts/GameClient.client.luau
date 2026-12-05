@@ -901,6 +901,76 @@ rebirthNo.MouseButton1Click:Connect(function()
 	openWindow = nil
 end)
 
+-------------------------------------------------------------------------------
+-- Research Lab window (opened from the terminal in your lab)
+-------------------------------------------------------------------------------
+
+local labWindow, labBody = makeWindow("Research Lab", 470)
+local rpLabel = label(labBody, "", UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, 0), Color3.fromRGB(120, 230, 255))
+rpLabel.TextXAlignment = Enum.TextXAlignment.Left
+local labHint = label(labBody, "Bring comets home to earn Research Points. Research is kept when you rebirth.", UDim2.new(1, 0, 0, 36), UDim2.fromOffset(0, 32), COLORS.Muted)
+labHint.TextWrapped = true
+labHint.TextXAlignment = Enum.TextXAlignment.Left
+local labRows = {} -- [key] = { Title, Info, Button }
+for i, def in Config.Research do
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(1, 0, 0, 74)
+	card.Position = UDim2.fromOffset(0, 76 + (i - 1) * 80)
+	card.BackgroundColor3 = Color3.fromRGB(40, 40, 70)
+	card.Parent = labBody
+	corner(card)
+	local title = label(card, def.Name, UDim2.new(1, -150, 0, 28), UDim2.fromOffset(10, 4))
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	local info = label(card, "", UDim2.new(1, -150, 0, 34), UDim2.fromOffset(10, 34), COLORS.Muted)
+	info.TextXAlignment = Enum.TextXAlignment.Left
+	info.TextWrapped = true
+	local cap = Instance.new("UITextSizeConstraint")
+	cap.MaxTextSize = 16 -- short texts like "Researched" would otherwise blow up
+	cap.Parent = info
+	local b = button(card, "", UDim2.fromOffset(130, 58), UDim2.new(1, -138, 0, 8), COLORS.Good)
+	b.MouseButton1Click:Connect(function()
+		Request:FireServer("Research", def.Key)
+	end)
+	labRows[def.Key] = { Title = title, Info = info, Button = b }
+end
+
+local function refreshLab()
+	local rp = player:GetAttribute("ResearchPoints") or 0
+	local money = stardust()
+	local done = {}
+	for key in string.gmatch(player:GetAttribute("Research") or "", "[^,]+") do
+		done[key] = true
+	end
+	rpLabel.Text = ("Research Points: %s"):format(Config.FormatNumber(rp))
+	local unlocked = player:GetAttribute("UnlockedTiers") or Config.BaseTiers
+	local nextRarity = Config.Rarities[unlocked + 1]
+	for _, def in Config.Research do
+		local row = labRows[def.Key]
+		if def.Tier then
+			row.Info.Text = nextRarity and ("Unlocks the next rarity: %s"):format(nextRarity.Name) or "Every rarity is unlocked"
+		else
+			row.Info.Text = def.Desc or ""
+		end
+		if done[def.Key] then
+			row.Button.Text = "DONE"
+			row.Button.BackgroundColor3 = COLORS.Muted
+			row.Info.Text = def.Desc or "Researched"
+		elseif def.Needs and not done[def.Needs] then
+			row.Button.Text = "LOCKED"
+			row.Button.BackgroundColor3 = COLORS.Muted
+			row.Info.Text = ("Needs %s"):format(Config.GetResearch(def.Needs).Name)
+		else
+			row.Button.Text = ("%d RP + %s"):format(def.RP, Config.FormatNumber(def.Stardust))
+			row.Button.BackgroundColor3 = (rp >= def.RP and money >= def.Stardust) and COLORS.Good or COLORS.Bad
+		end
+	end
+end
+
+local function openLab()
+	refreshLab()
+	showWindow(labWindow)
+end
+
 -- Starport kiosks open the same windows as the HUD buttons
 game:GetService("ProximityPromptService").PromptTriggered:Connect(function(prompt)
 	if prompt.Name == "OpenUpgrades" then
@@ -1044,6 +1114,8 @@ Fx.OnClientEvent:Connect(function(kind: string, position: Vector3?, color: Color
 		end)
 	elseif kind == "RebirthPrompt" then
 		openRebirthConfirm()
+	elseif kind == "OpenLab" then
+		openLab()
 	elseif kind == "Build" and position then
 		-- Tycoon build-in: a sparkle burst where the new machinery appears
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -1307,6 +1379,9 @@ task.spawn(function()
 		end
 		if customizeWindow.Visible then
 			refreshCustomize()
+		end
+		if labWindow.Visible then
+			refreshLab() -- Stardust changes every tick
 		end
 		updateTutorial()
 		task.wait(0.1)

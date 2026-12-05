@@ -227,6 +227,25 @@ function Config.RebirthCost(rebirths: number): number
 	return math.floor(Config.RebirthBaseCost * Config.RebirthCostGrowth ^ rebirths)
 end
 
+-- Research Lab (Phase 4): a room built mid-run. Research spends Stardust + Research Points
+-- (RP: each comet brought home or stolen pays its rarity number, Common 1 .. Singularity 12)
+-- and is kept through Rebirth. Costs are GUESS values for the first playtests.
+Config.Research = {
+	{ Key = "Rarity1", Name = "Rarity Research I", RP = 120, Stardust = 15000, Tier = true },
+	{ Key = "Rarity2", Name = "Rarity Research II", RP = 400, Stardust = 60000, Tier = true, Needs = "Rarity1" },
+	{ Key = "Rarity3", Name = "Rarity Research III", RP = 1200, Stardust = 250000, Tier = true, Needs = "Rarity2" },
+	{ Key = "Pity", Name = "Pity Calibration", RP = 200, Stardust = 30000, Pity = 3, Desc = "Your guaranteed good comet comes 3 grabs sooner" },
+}
+
+function Config.GetResearch(key: string)
+	for _, r in Config.Research do
+		if r.Key == key then
+			return r
+		end
+	end
+	return nil
+end
+
 Config.OfflineRate = 0.5          -- offline earnings at 50% of live income
 Config.OfflineCapSeconds = 8 * 3600
 
@@ -278,7 +297,7 @@ function Config.GetRarity(name: string)
 end
 
 -- How many rarity tiers a player has unlocked: 6 to start, +1 per rebirth and +1 per
--- research tier (Research Lab, not built yet), up to the top of the ladder.
+-- Research Lab rarity tier, up to the top of the ladder.
 function Config.UnlockedTiers(rebirths: number?, researchTiers: number?): number
 	return math.min(#Config.Rarities, Config.BaseTiers + (rebirths or 0) + (researchTiers or 0))
 end

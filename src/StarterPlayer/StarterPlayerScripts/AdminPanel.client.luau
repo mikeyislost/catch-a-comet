@@ -251,6 +251,13 @@ do
 end
 do
 	local r = row()
+	local amount = box(r, "500", 110)
+	btn(r, "Add Research Points", 180, function()
+		send("AddResearchPoints", { Amount = n(amount) })
+	end)
+end
+do
+	local r = row()
 	local keys = { "Speed" }
 	for _, u in Config.Upgrades do
 		table.insert(keys, u.Key)

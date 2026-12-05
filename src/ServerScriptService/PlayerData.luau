@@ -39,6 +39,8 @@ local function defaultData()
 		Discovered = {},        -- [rarityName] = true
 		Pity = 0,               -- grabs since the last Epic-or-better (per player)
 		ResearchTiers = 0,      -- Research Lab tiers done; each unlocks the next rarity (Phase 4)
+		Research = {},          -- [researchKey] = true (Config.Research); kept through Rebirth
+		ResearchPoints = 0,     -- RP, earned per comet stored (its rarity number)
 		LastOnline = 0,
 		PendingOffline = 0,
 		StarterPackBought = false,

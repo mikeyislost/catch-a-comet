@@ -174,6 +174,21 @@ local function unlockedTiers(data): number
 	return Config.UnlockedTiers(data.Rebirths, data.ResearchTiers)
 end
 
+local function researched(data, key: string): boolean
+	return data.Research ~= nil and data.Research[key] == true
+end
+
+-- Grabs until the guaranteed good comet, less any Research Lab pity research
+local function pityCatches(data): number
+	local n = Config.PityCatches
+	for _, def in Config.Research do
+		if def.Pity and researched(data, def.Key) then
+			n -= def.Pity
+		end
+	end
+	return n
+end
+
 local function canRebirth(data): boolean
 	return observatoryLevel(data) >= Config.RebirthMinObsLevel and data.Pads >= Config.RebirthMinPads
 end
@@ -215,6 +230,16 @@ local function refreshAttributes(player: Player)
 	player:SetAttribute("Rate", incomeRate(data))
 	player:SetAttribute("Pity", data.Pity or 0)
 	player:SetAttribute("UnlockedTiers", unlockedTiers(data))
+	player:SetAttribute("PityCatches", pityCatches(data))
+	player:SetAttribute("ResearchPoints", data.ResearchPoints or 0)
+	local done = {}
+	for key, on in data.Research or {} do
+		if on then
+			table.insert(done, key)
+		end
+	end
+	player:SetAttribute("Research", table.concat(done, ","))
+	player:SetAttribute("LabBuilt", data.Built ~= nil and data.Built.Lab == true)
 	player:SetAttribute("SpeedLevel", data.SpeedLevel)
 	player:SetAttribute("Pads", data.Pads)
 	player:SetAttribute("CometCount", #data.Comets)
@@ -353,7 +378,7 @@ local function rollRarity(data, luck: number): string
 		data.Pity = 0
 	else
 		data.Pity = (data.Pity or 0) + 1
-		if data.Pity >= Config.PityCatches then
+		if data.Pity >= pityCatches(data) then
 			pos, data.Pity = 4, 0
 		end
 	end
@@ -789,10 +814,14 @@ local function storeComet(player: Player, rarityName: string): string
 	end
 	local data = profile.Data
 	data.Discovered[rarityName] = true
+	-- Research Points: the comet's rarity number (Common 1 .. Singularity 12)
+	local rp = Config.RarityIndex(rarityName)
+	data.ResearchPoints = (data.ResearchPoints or 0) + rp
+	local rpNote = (data.Built and data.Built.Lab) and ("  +%d RP"):format(rp) or ""
 
 	if #data.Comets < data.Pads then
 		table.insert(data.Comets, rarityName)
-		return ("%s comet stored! +%s Stardust/s"):format(rarityName, Config.FormatNumber(Config.GetRarity(rarityName).Rate))
+		return ("%s comet stored! +%s Stardust/s%s"):format(rarityName, Config.FormatNumber(Config.GetRarity(rarityName).Rate), rpNote)
 	end
 
 	-- Base full: keep the better comet, sell the worse one
@@ -808,16 +837,18 @@ local function storeComet(player: Player, rarityName: string): string
 		local sold = data.Comets[worstIndex]
 		data.Comets[worstIndex] = rarityName
 		earn(data, sellValue(sold))
-		return ("Base full! Swapped out a %s for %s Stardust. Buy more pads in Upgrades."):format(
+		return ("Base full! Swapped out a %s for %s Stardust. Buy more pads in Upgrades.%s"):format(
 			sold,
-			Config.FormatNumber(sellValue(sold))
+			Config.FormatNumber(sellValue(sold)),
+			rpNote
 		)
 	end
 
 	earn(data, sellValue(rarityName))
-	return ("Base full! Sold the %s for %s Stardust. Buy more pads in Upgrades."):format(
+	return ("Base full! Sold the %s for %s Stardust. Buy more pads in Upgrades.%s"):format(
 		rarityName,
-		Config.FormatNumber(sellValue(rarityName))
+		Config.FormatNumber(sellValue(rarityName)),
+		rpNote
 	)
 end
 
@@ -1084,6 +1115,38 @@ function renderBase(player: Player, animate: boolean?)
 				p:Destroy()
 			end
 			have[key] = nil
+		end
+	end
+
+	-- Research Lab: one pod lights up per research done; the terminal opens the Lab menu
+	local doneCount = 0
+	for _, def in Config.Research do
+		if researched(data, def.Key) then
+			doneCount += 1
+		end
+	end
+	for _, p in plot.UpgradeVisuals:GetChildren() do
+		local podIndex = tonumber(string.match(p.Name, "^LabPod(%d+)$"))
+		if podIndex and p:IsA("BasePart") then
+			local lit = podIndex <= doneCount
+			p.Material = lit and Enum.Material.Neon or Enum.Material.Glass
+			p.Color = lit and Color3.fromRGB(120, 230, 255) or BaseBuild.Palette.Glass
+			p.Transparency = lit and 0.15 or 0.4
+		elseif p.Name == "LabTerminal" and not p:FindFirstChildOfClass("ProximityPrompt") then
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.ActionText = "Research"
+			prompt.ObjectText = "Research Lab"
+			prompt.HoldDuration = 0
+			prompt.MaxActivationDistance = 10
+			prompt.RequiresLineOfSight = false
+			prompt.Parent = p
+			prompt.Triggered:Connect(function(who)
+				if who == player then
+					Fx:FireClient(who, "OpenLab")
+				else
+					Notify:FireClient(who, ("This is %s's lab."):format(player.DisplayName))
+				end
+			end)
 		end
 	end
 
@@ -1785,6 +1848,35 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 			Fx:FireClient(player, "Shower")
 			notifyAll(("%s REBIRTHED! Rebirth %d"):format(player.DisplayName, data.Rebirths), "Big")
 			task.spawn(PlayerData.Save, player)
+		end
+	elseif action == "Research" then
+		local def = type(arg) == "string" and Config.GetResearch(arg) or nil
+		data.Research = data.Research or {}
+		if not def then
+			return
+		elseif not (data.Built and data.Built.Lab) then
+			Notify:FireClient(player, "Build the Research Lab first.")
+		elseif researched(data, def.Key) then
+			Notify:FireClient(player, def.Name .. " is already done.")
+		elseif def.Needs and not researched(data, def.Needs) then
+			Notify:FireClient(player, ("Research %s first."):format(Config.GetResearch(def.Needs).Name))
+		elseif def.Tier and unlockedTiers(data) >= #Config.Rarities then
+			Notify:FireClient(player, "Every rarity is already unlocked!")
+		elseif (data.ResearchPoints or 0) < def.RP then
+			Notify:FireClient(player, ("Not enough Research Points! Bring home comets to earn RP (%d/%d)."):format(data.ResearchPoints or 0, def.RP), "NotEnough")
+		elseif tryBuy(player, def.Stardust) then
+			data.ResearchPoints -= def.RP
+			data.Research[def.Key] = true
+			if def.Tier then
+				data.ResearchTiers = (data.ResearchTiers or 0) + 1
+				local newTier = Config.Rarities[unlockedTiers(data)]
+				Notify:FireClient(player, ("%s done! %s comets can now drop for you."):format(def.Name, string.upper(newTier.Name)), "Good")
+			else
+				Notify:FireClient(player, ("%s done!"):format(def.Name), "Good")
+			end
+			Fx:FireClient(player, "Upgrade")
+			renderBase(player, true)
+			renderPlot(player)
 		end
 	elseif action == "TutorialDone" then
 		data.TutorialDone = true

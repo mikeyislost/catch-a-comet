@@ -215,6 +215,16 @@ Commands.AddStardust = function(admin, t, args)
 	return true, ("%s now has %s Stardust"):format(t.Name, Config.FormatNumber(data.Stardust))
 end
 
+Commands.AddResearchPoints = function(admin, t, args)
+	local amount = num(args.Amount, -1e9, 1e9)
+	if not amount then
+		return false, "Amount must be a number"
+	end
+	local data = sandbox(t).Data
+	data.ResearchPoints = math.max(0, (data.ResearchPoints or 0) + amount)
+	return true, ("%s now has %d RP"):format(t.Name, data.ResearchPoints)
+end
+
 Commands.SetUpgrade = function(admin, t, args)
 	local key = args.Key
 	local data = PlayerData.Get(t).Data
@@ -282,6 +292,9 @@ Commands.ResetOwnSave = function(admin, t, args)
 	local data = sandbox(admin).Data
 	resetRun(data)
 	data.Rebirths = 0
+	data.Research = {}
+	data.ResearchTiers = 0
+	data.ResearchPoints = 0
 	data.Discovered = {}
 	data.TutorialDone = false
 	data.Cosmetics = { Owned = {}, Equipped = {} }
