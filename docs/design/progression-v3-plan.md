@@ -1,4 +1,4 @@
-# Progression v3 plan: rebirth as prestige (DRAFT, nothing built yet)
+# Progression v3 plan: rebirth as prestige (DRAFT; tier gates built in place v52)
 
 2026-12-05. Plan only: no prices or gates are changed in the game until mikey approves.
 Sim: `tools/progression_v3_sim.py` (run it to reproduce every number below).
@@ -64,6 +64,16 @@ ratios; the bot re-measures once the tiers are built (it can't play gates that d
    more rarity research, more perks, or a second pad floor. Which direction?
 4. Rarity Research: keep "rebirth OR research, whichever comes first", or make research stack
    on top of rebirths (more reason to use the Lab)?
+
+## New wings after Rebirth 4 (candidates, mikey picks)
+Each wing changes how you play, not just a number. Prices follow the approved rule (2-5 min a step).
+
+| Rebirth | Wing | Mechanic | What changes for the player |
+|---|---|---|---|
+| 5 | **Star Forge** | Carry 3 comets of one rarity into the forge; after a 90 s burn it makes a Forged Star that sits on a pad and earns like the next rarity x1.5. Forge levels: shorter burn, a second slot | A new choice per comet: place it now, or save three to fuse. A reason to keep catching when pads are full |
+| 6 | **Orbital Ring** | Deliveries within 20 s of each other build a chain; at 10 links the ring charges. Press it for 60 s of x2 income on all pads and meteors pulled toward you | Rewards active, fast play and timing the boost with a shower |
+| 7 | **Deep Vault** | Store comets instead of placing them. Stored comets gain value (+1% a minute, up to x2) and can't be stolen; sell or place later | A cash-out decision, a bank for offline play, and a counter to thieves |
+| 8 (spare) | **Bounty Board** | Rotating requests ("bring a Nebula", "3 Rares in 2 min") pay Star Cores or a rarity reroll | Short goals between big buys, and another source of Star Cores |
 
 ## Not covered yet
 2-7 player servers, steals and bonks, pity, research effects, offline earnings, and Robux boosts.
