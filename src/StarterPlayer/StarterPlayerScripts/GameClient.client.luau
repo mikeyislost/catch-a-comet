@@ -60,7 +60,8 @@ local sounds = {
 	Swing = makeSound("rbxassetid://85027090379188", 0.6),   -- Whoosh_22
 	Bonk = makeSound("rbxassetid://137499859855978", 0.9),   -- heavy punch hit
 	Impact = makeSound("rbxassetid://138533090376585", 0.5), -- Explosion Blast Impact Boom
-	Alarm = makeSound("rbxassetid://3165700530", 0.6),       -- synthesized alarm (free for everyone's use)
+	Alarm = makeSound("rbxassetid://3165700530", 0.3),       -- synthesized alarm (free for everyone's use); was 0.6, too harsh
+	Chime = makeSound("rbxassetid://4612374393", 0.5, 0.75), -- the pickup bling, lower: showers and rebirths (were the alarm)
 	Purchase = makeSound("rbxassetid://134810204798705", 0.8), -- Cash Register
 	Click = makeSound("rbxassetid://88442833509532", 0.5),   -- ui-simple-button-click
 }
@@ -1284,6 +1285,7 @@ Notify.OnClientEvent:Connect(function(text: string, kind: string?)
 	end
 end)
 
+local lastAlarm = -math.huge
 Fx.OnClientEvent:Connect(function(kind: string, position: any, color: Color3?)
 	if kind == "MeteorHint" and typeof(position) == "Instance" and color then
 		-- a faint tint of the rarity this meteor would be for you (other players see their own)
@@ -1316,12 +1318,16 @@ Fx.OnClientEvent:Connect(function(kind: string, position: any, color: Color3?)
 	elseif kind == "Bonk" then
 		play("Bonk")
 	elseif kind == "Alarm" then
-		play("Alarm")
+		-- thieves and intruders: at most one alarm sound every 20 s (the notice still shows)
+		if os.clock() - lastAlarm > 20 then
+			lastAlarm = os.clock()
+			play("Alarm")
+		end
 		shake(1, 0.4)
 	elseif kind == "Purchase" or kind == "Upgrade" then
 		play("Purchase")
 	elseif kind == "Shower" then
-		play("Alarm")
+		play("Chime")
 		shake(1.2, 0.8)
 	elseif kind == "Uplink" and position then
 		-- Satellite Uplink: a tall beam of light where a rare comet is about to land (only you see it)
