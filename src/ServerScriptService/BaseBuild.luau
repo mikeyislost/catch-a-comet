@@ -999,6 +999,35 @@ for i, stage in Stages do
 	BaseBuild.ById[stage.Id] = stage
 end
 
+-- Progression v3 tiers (mikey, 2026-12-05): steps past the core build need rebirths. Tier 0
+-- ends at the Upper Planetarium (B9), Observatory Lv 25 and 8 pads, where Rebirth unlocks.
+-- A tiered step whose old prerequisite is a later-tier building waits for its own tier's
+-- building instead. Saves keep anything already built or levelled.
+local TIERS = {
+	{ Building = "Lab", Steps = { "Lab", "Pad9", "Speed7", "Telescope6", "Refinery5", "Tractor4", "Alarm4", "Vault5" } },
+	{ Building = "B10", Steps = { "B10", "Pad10", "Speed8", "Telescope7", "Refinery6", "Uplink3", "Shield5", "Alarm5" } },
+	{ Building = "B11", Steps = { "B11", "Pad11", "Speed9", "Telescope8", "Refinery7", "Refinery8", "Tractor5" } },
+	{ Building = "B11", Steps = { "Pad12", "Speed10", "Telescope9", "Telescope10", "Refinery9", "Refinery10" } },
+}
+local tierOf = {}
+for tier, def in TIERS do
+	for _, id in def.Steps do
+		local stage = BaseBuild.ById[id]
+		assert(stage, "Progression tier lists an unknown step: " .. id)
+		stage.MinRebirths = tier
+		tierOf[id] = tier
+	end
+end
+for tier, def in TIERS do
+	for _, id in def.Steps do
+		local stage = BaseBuild.ById[id]
+		if id ~= def.Building and stage.Prereq and (tierOf[stage.Prereq] or 0) > tier then
+			stage.Prereq = def.Building
+		end
+	end
+end
+BaseBuild.ById.Rebirth.Prereq = "B9"
+
 -- Queries (pure functions of saved data) -----------------------------------------
 
 -- Set by GameServer: function(data): boolean
@@ -1034,8 +1063,20 @@ function BaseBuild.IsComplete(data, stage): boolean
 end
 
 function BaseBuild.IsAvailable(data, stage): boolean
+	if (data.Rebirths or 0) < (stage.MinRebirths or 0) then
+		return false
+	end
 	local pre = stage.Prereq and BaseBuild.ById[stage.Prereq]
 	return pre == nil or BaseBuild.IsComplete(data, pre)
+end
+
+-- Why a stage can't be bought yet, for the player
+function BaseBuild.LockReason(data, stage): string
+	if (data.Rebirths or 0) < (stage.MinRebirths or 0) then
+		return ("%s unlocks at Rebirth %d."):format(stage.Name, stage.MinRebirths)
+	end
+	local pre = stage.Prereq and BaseBuild.ById[stage.Prereq]
+	return ("Build %s at your observatory first to unlock %s."):format(pre and pre.Name or "more", stage.Name)
 end
 
 -- A building shows its scaffold while it is the next thing to build

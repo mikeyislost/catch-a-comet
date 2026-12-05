@@ -1250,8 +1250,7 @@ end
 local function stageLocked(player: Player, data, system: string, level: number): boolean
 	local stage = BaseBuild.StageForLevel(system, level)
 	if stage and not BaseBuild.IsAvailable(data, stage) then
-		local pre = BaseBuild.ById[stage.Prereq]
-		Notify:FireClient(player, ("Build %s at your observatory first to unlock %s."):format(pre and pre.Name or "more", stage.Name))
+		Notify:FireClient(player, BaseBuild.LockReason(data, stage))
 		return true
 	end
 	return false
@@ -1887,7 +1886,7 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 			if data.Built[stage.Id] then
 				Notify:FireClient(player, stage.Name .. " is already built.")
 			elseif not BaseBuild.IsAvailable(data, stage) then
-				Notify:FireClient(player, ("Build %s first."):format(BaseBuild.ById[stage.Prereq].Name))
+				Notify:FireClient(player, BaseBuild.LockReason(data, stage))
 			elseif tryBuy(player, stage.Price) then
 				data.Built[stage.Id] = true
 				renderBase(player, true)
