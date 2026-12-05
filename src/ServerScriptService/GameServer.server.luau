@@ -2124,6 +2124,13 @@ local function doRebirth(player: Player, data)
 	data.Upgrades = {}
 	data.Built = {} -- the observatory goes back to a bare slab
 	data.Forge = nil
+	local start = 0
+	for _, def in Config.Research do
+		if def.Start and researched(data, def.Key) then
+			start = math.max(start, def.Start)
+		end
+	end
+	BaseBuild.ApplyStart(data, start) -- Quick Rebuild research
 	ringChain[player] = nil
 	renderPlot(player)
 	applySpeed(player)

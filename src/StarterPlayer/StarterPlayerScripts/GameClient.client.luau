@@ -1240,21 +1240,35 @@ end)
 -- Research Lab window (opened from the terminal in your lab)
 -------------------------------------------------------------------------------
 
-local labWindow, labBody = makeWindow("Research Lab", 470)
+local labWindow, labBody = makeWindow("Research Lab", 550)
 local rpLabel = label(labBody, "", UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, 0), Color3.fromRGB(120, 230, 255))
 rpLabel.TextXAlignment = Enum.TextXAlignment.Left
 local labHint = label(labBody, "Bring comets home to earn Research Points. Research is kept when you rebirth.", UDim2.new(1, 0, 0, 36), UDim2.fromOffset(0, 32), COLORS.Muted)
 labHint.TextWrapped = true
 labHint.TextXAlignment = Enum.TextXAlignment.Left
-local labRows = {} -- [key] = { Title, Info, Button }
-for i, def in Config.Research do
+-- one card per research, except a Group (Quick Rebuild I-IV) shares one card showing its next level
+local labSlots = {} -- { Key, Defs }
+local slotOf = {}
+for _, def in Config.Research do
+	local slot = def.Group and slotOf[def.Group]
+	if not slot then
+		slot = { Key = def.Group or def.Key, Defs = {} }
+		table.insert(labSlots, slot)
+		if def.Group then
+			slotOf[def.Group] = slot
+		end
+	end
+	table.insert(slot.Defs, def)
+end
+local labRows = {} -- [slot key] = { Title, Info, Button, Def }
+for i, slot in labSlots do
 	local card = Instance.new("Frame")
 	card.Size = UDim2.new(1, 0, 0, 74)
 	card.Position = UDim2.fromOffset(0, 76 + (i - 1) * 80)
 	card.BackgroundColor3 = Color3.fromRGB(40, 40, 70)
 	card.Parent = labBody
 	corner(card)
-	local title = label(card, def.Name, UDim2.new(1, -150, 0, 28), UDim2.fromOffset(10, 4))
+	local title = label(card, slot.Defs[1].Name, UDim2.new(1, -150, 0, 28), UDim2.fromOffset(10, 4))
 	title.TextXAlignment = Enum.TextXAlignment.Left
 	local info = label(card, "", UDim2.new(1, -150, 0, 34), UDim2.fromOffset(10, 34), COLORS.Muted)
 	info.TextXAlignment = Enum.TextXAlignment.Left
@@ -1263,10 +1277,11 @@ for i, def in Config.Research do
 	cap.MaxTextSize = 16 -- short texts like "Researched" would otherwise blow up
 	cap.Parent = info
 	local b = button(card, "", UDim2.fromOffset(130, 58), UDim2.new(1, -138, 0, 8), COLORS.Good)
+	local row = { Title = title, Info = info, Button = b, Def = slot.Defs[1] }
 	b.MouseButton1Click:Connect(function()
-		Request:FireServer("Research", def.Key)
+		Request:FireServer("Research", row.Def.Key)
 	end)
-	labRows[def.Key] = { Title = title, Info = info, Button = b }
+	labRows[slot.Key] = row
 end
 
 local function refreshLab()
@@ -1279,8 +1294,17 @@ local function refreshLab()
 	rpLabel.Text = ("Research Points: %s"):format(Config.FormatNumber(rp))
 	local unlocked = player:GetAttribute("UnlockedTiers") or Config.BaseTiers
 	local nextRarity = Config.Rarities[unlocked + 1]
-	for _, def in Config.Research do
-		local row = labRows[def.Key]
+	for _, slot in labSlots do
+		local def = slot.Defs[#slot.Defs] -- a group's next level, or its last when all are done
+		for _, d in slot.Defs do
+			if not done[d.Key] then
+				def = d
+				break
+			end
+		end
+		local row = labRows[slot.Key]
+		row.Def = def
+		row.Title.Text = def.Name
 		if def.Tier then
 			row.Info.Text = nextRarity and ("Unlocks the next rarity: %s"):format(nextRarity.Name) or "Every rarity is unlocked"
 		else

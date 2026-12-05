@@ -1187,6 +1187,31 @@ function BaseBuild.ActiveStages(data, max: number?, floorOnly: boolean?)
 	return out
 end
 
+-- Quick Rebuild research: build the first `count` steps of the core build (no rebirth needed)
+-- in build order. Only ever raises levels and pads.
+function BaseBuild.ApplyStart(data, count: number)
+	data.Built = data.Built or {}
+	data.Upgrades = data.Upgrades or {}
+	local done = 0
+	for _, stage in Stages do
+		if done >= count then
+			break
+		elseif stage.Kind == "Rebirth" or (stage.MinRebirths or 0) > 0 then
+			continue
+		end
+		done += 1
+		if stage.Kind == "Build" then
+			data.Built[stage.Id] = true
+		elseif stage.Kind == "Pad" then
+			data.Pads = math.max(data.Pads or 1, stage.Pad)
+		elseif stage.System == "Speed" then
+			data.SpeedLevel = math.max(data.SpeedLevel or 0, stage.To)
+		elseif stage.Kind == "System" then
+			data.Upgrades[stage.System] = math.max(data.Upgrades[stage.System] or 0, stage.To)
+		end
+	end
+end
+
 -- Save migration to the v2 building: upgrade levels and pads are kept, and every building
 -- up to the player's furthest progress counts as built (v1 building ids are dropped).
 BaseBuild.VERSION = 2

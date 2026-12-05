@@ -333,6 +333,13 @@ Config.Research = {
 	{ Key = "Rarity2", Name = "Rarity Research II", RP = 400, Stardust = 60000, Tier = true, Needs = "Rarity1" },
 	{ Key = "Rarity3", Name = "Rarity Research III", RP = 1200, Stardust = 250000, Tier = true, Needs = "Rarity2" },
 	{ Key = "Pity", Name = "Pity Calibration", RP = 200, Stardust = 30000, Pity = 3, Desc = "Your guaranteed good comet comes 3 grabs sooner" },
+	-- Quick Rebuild (mikey, 2026-12-05: re-unlocking everything after each rebirth is tedious):
+	-- each rebirth starts with the first Start steps of the core build (47 steps, B1 .. Pad8) done.
+	-- One card in the Lab (Group). Costs are GUESSES.
+	{ Key = "Start1", Name = "Quick Rebuild I", Group = "Start", RP = 150, Stardust = 50000, Start = 10, Desc = "Rebirth with your observatory built up to the Foyer Shell (10 steps)" },
+	{ Key = "Start2", Name = "Quick Rebuild II", Group = "Start", RP = 400, Stardust = 250000, Start = 20, Needs = "Start1", Desc = "Rebirth with your observatory built up to the Stair and Gallery (20 steps)" },
+	{ Key = "Start3", Name = "Quick Rebuild III", Group = "Start", RP = 1000, Stardust = 1500000, Start = 30, Needs = "Start2", Desc = "Rebirth with your observatory built up to the Refinery Wing (30 steps)" },
+	{ Key = "Start4", Name = "Quick Rebuild IV", Group = "Start", RP = 2500, Stardust = 8000000, Start = 40, Needs = "Start3", Desc = "Rebirth with your observatory built up to the Upper Planetarium (40 steps)" },
 }
 
 function Config.GetResearch(key: string)
