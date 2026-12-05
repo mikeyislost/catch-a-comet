@@ -30,6 +30,16 @@ Config.WindowWeights = { 60, 25, 10, 4, 0.9, 0.1 }
 Config.BaseTiers = 6               -- tiers unlocked from the start (Common..Cosmic)
 Config.PityCatches = 15            -- guarantee the window's 4th tier (Epic at the start) within this many grabs
 
+-- Audio (Settings menu). Volumes are 0-1 multipliers on top of each sound's own level; the
+-- defaults are deliberately quiet. Music: asset ids played in order on a loop; empty = no music
+-- yet (mikey wants an NCS track; add its id here once it's uploaded).
+Config.Audio = {
+	DefaultGameVolume = 0.5,
+	DefaultMusicVolume = 0.3,
+	MusicLevel = 0.5, -- music's own level before the player's Music Volume
+	Music = {},
+}
+
 Config.DropInterval = 12          -- seconds between single comet drops (GUESS, tuned for 10 players)
 Config.LandingWarning = 3         -- seconds the landing marker shows before impact
 Config.CometLifetime = 75         -- seconds an unclaimed comet stays in the crater

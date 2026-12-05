@@ -947,13 +947,25 @@ pad(7)
 speed(6)
 refinery(5)
 uplink(3)
+-- Collar round the dome's base: a ring of 24 segments, not a solid disc, so the roof deck
+-- inside the dome (stair opening, lift pad) stays visible. Odd segments sit 0.02 higher so
+-- the overlapping ends don't z-fight.
+local function domeCollar()
+	local list = {}
+	for i = 0, 23 do
+		local a = math.rad(i * 15)
+		local h = 1.5 + (i % 2) * 0.02
+		local cf = CFrame.new(RC.X + math.cos(a) * 20.25, R + h / 2, RC.Z + math.sin(a) * 20.25) * CFrame.Angles(0, -a, 0)
+		table.insert(list, PC("DomeCollar", Vector3.new(1.5, h, 5.4), cf, { Color = "Steel", Material = Enum.Material.Metal }))
+	end
+	return list
+end
 build("B11", "Dome and Telescope", 27200, function()
-	return {
-		Cyl("DomeCollar", 1.5, 42, RC.X, R, RC.Z, { Color = "Steel", Material = Enum.Material.Metal }),
+	return concat(domeCollar(), {
 		Cyl("GreatPier", 6, 6, RC.X, R, RC.Z, { Color = "Dark", Collide = true }),
 		P("GreatMount", Vector3.new(6, 4, 3), RC.X, R + 8, RC.Z, { Color = "Metal" }),
 		PC("GreatTelescope", Vector3.new(30, 5, 5), DOME_TUBE, { Color = "Plaster", Shape = CYL }),
-	}
+	})
 end, function()
 	return concat(scaffold(RC.X, RC.Z, 40, 40, R, 20), crane(-40, -20, 85, RC.X, RC.Z))
 end)

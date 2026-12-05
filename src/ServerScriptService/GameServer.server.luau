@@ -279,6 +279,8 @@ local function refreshAttributes(player: Player)
 	data.Settings = data.Settings or {}
 	player:SetAttribute("Set_HighDetail", data.Settings.HighDetail)
 	player:SetAttribute("Set_Sfx", data.Settings.Sfx)
+	player:SetAttribute("Set_GameVolume", data.Settings.GameVolume)
+	player:SetAttribute("Set_MusicVolume", data.Settings.MusicVolume)
 	-- Rebirth info for the confirm dialog, the player list and the head tag
 	local rebirths = data.Rebirths or 0
 	player:SetAttribute("Rebirths", rebirths)
@@ -2071,6 +2073,9 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 		if (arg == "HighDetail" or arg == "Sfx") and type(arg2) == "boolean" then
 			data.Settings = data.Settings or {}
 			data.Settings[arg] = arg2
+		elseif (arg == "GameVolume" or arg == "MusicVolume") and type(arg2) == "number" and arg2 == arg2 then
+			data.Settings = data.Settings or {}
+			data.Settings[arg] = math.clamp(math.round(arg2 * 20) / 20, 0, 1)
 		end
 	elseif action == "Rebirth" then
 		local cost = Config.RebirthCost(data.Rebirths or 0)

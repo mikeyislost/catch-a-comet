@@ -21,7 +21,8 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 -- Player settings (Settings menu); real values are applied once the saved ones load
-local sfxEnabled = true
+local gameVolume = Config.Audio.DefaultGameVolume
+local musicVolume = Config.Audio.DefaultMusicVolume
 local highDetailOn = true
 
 local function serverNow(): number
@@ -40,12 +41,16 @@ end
 -- Sounds (free Creator Store SFX; all verified to load on 2026-12-04)
 -------------------------------------------------------------------------------
 
+-- Each sound's own level; play() scales it by the player's Game Volume
+local baseVolume: { [Sound]: number } = {}
+
 local function makeSound(id: string, volume: number, speed: number?): Sound
 	local s = Instance.new("Sound")
 	s.SoundId = id
 	s.Volume = volume
 	s.PlaybackSpeed = speed or 1
 	s.Parent = SoundService
+	baseVolume[s] = volume
 	return s
 end
 
@@ -61,14 +66,31 @@ local sounds = {
 }
 
 local function play(name: string)
-	if not sfxEnabled then
-		return
-	end
 	local s = sounds[name]
-	if s then
+	if s and gameVolume > 0 then
+		s.Volume = baseVolume[s] * gameVolume
 		SoundService:PlayLocalSound(s)
 	end
 end
+
+-- Background music: Config.Audio.Music in order, on a loop (nothing until a track is added)
+local music = Instance.new("Sound")
+music.Name = "Music"
+music.Parent = SoundService
+local function applyMusicVolume()
+	music.Volume = Config.Audio.MusicLevel * musicVolume
+end
+applyMusicVolume()
+task.spawn(function()
+	local tracks = Config.Audio.Music
+	local i = 0
+	while #tracks > 0 do
+		i = i % #tracks + 1
+		music.SoundId = tracks[i]
+		music:Play()
+		music.Ended:Wait()
+	end
+end)
 
 local function shake(strength: number, duration: number)
 	local character = player.Character
@@ -747,11 +769,11 @@ local function openCustomize()
 end
 
 -------------------------------------------------------------------------------
--- Settings menu: High Detail (off by default on phones) and sound effects
+-- Settings menu: High Detail (off by default on phones), Game Volume and Music Volume
 -------------------------------------------------------------------------------
 
 local UserInputService = game:GetService("UserInputService")
-local settingsWindow, settingsBody = makeWindow("Settings", 260)
+local settingsWindow, settingsBody = makeWindow("Settings", 300)
 
 local function defaultHighDetail(): boolean
 	-- Touch-only devices (phones, most tablets) start with High Detail off
@@ -853,11 +875,71 @@ player:GetAttributeChangedSignal("AdminHighDetail"):Connect(function()
 	applyHighDetail(player:GetAttribute("AdminHighDetail") == true)
 	paintHighDetail()
 end)
-local paintSfx = toggleRow(76, "Sound Effects", "Pickups, bonks, alarms and clicks", function()
-	return sfxEnabled
-end, function(v)
-	sfxEnabled = v
-	Request:FireServer("SetSetting", "Sfx", v)
+-- A 0-100% slider (mouse and touch). set(v, done): done is true when the drag ends.
+local function sliderRow(y: number, title: string, get: () -> number, set: (number, boolean) -> ()): () -> ()
+	local info = label(settingsBody, title, UDim2.new(1, -140, 0, 30), UDim2.fromOffset(4, y))
+	info.TextXAlignment = Enum.TextXAlignment.Left
+	local value = label(settingsBody, "", UDim2.fromOffset(120, 30), UDim2.new(1, -124, 0, y))
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.new(1, -8, 0, 22)
+	bar.Position = UDim2.fromOffset(4, y + 36)
+	bar.BackgroundColor3 = COLORS.Muted
+	bar.Parent = settingsBody
+	corner(bar, 11)
+	stroke(bar)
+	local fill = Instance.new("Frame")
+	fill.BackgroundColor3 = COLORS.Good
+	fill.Parent = bar
+	corner(fill, 11)
+	local function paint()
+		local v = get()
+		fill.Size = UDim2.fromScale(v, 1)
+		value.Text = ("%d%%"):format(math.round(v * 100))
+	end
+	local dragging = false
+	local function setFrom(x: number, done: boolean)
+		local v = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+		set(math.round(v * 20) / 20, done)
+		paint()
+	end
+	bar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			setFrom(input.Position.X, false)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			setFrom(input.Position.X, false)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+			dragging = false
+			setFrom(input.Position.X, true)
+		end
+	end)
+	paint()
+	return paint
+end
+
+local paintGameVolume = sliderRow(76, "Game Volume", function()
+	return gameVolume
+end, function(v, done)
+	gameVolume = v
+	if done then
+		play("Click") -- a sample at the new level
+		Request:FireServer("SetSetting", "GameVolume", v)
+	end
+end)
+local paintMusicVolume = sliderRow(152, "Music Volume", function()
+	return musicVolume
+end, function(v, done)
+	musicVolume = v
+	applyMusicVolume()
+	if done then
+		Request:FireServer("SetSetting", "MusicVolume", v)
+	end
 end)
 
 -- Apply the saved settings once the server has loaded them (else the device default)
@@ -871,9 +953,21 @@ task.spawn(function()
 	else
 		applyHighDetail(savedDetail == true)
 	end
-	sfxEnabled = player:GetAttribute("Set_Sfx") ~= false
+	-- older saves only have the Sound Effects on/off switch: off means Game Volume 0
+	local savedGame = player:GetAttribute("Set_GameVolume")
+	if type(savedGame) == "number" then
+		gameVolume = savedGame
+	elseif player:GetAttribute("Set_Sfx") == false then
+		gameVolume = 0
+	end
+	local savedMusic = player:GetAttribute("Set_MusicVolume")
+	if type(savedMusic) == "number" then
+		musicVolume = savedMusic
+		applyMusicVolume()
+	end
 	paintHighDetail()
-	paintSfx()
+	paintGameVolume()
+	paintMusicVolume()
 end)
 
 -- Extra HUD buttons on the bottom bar

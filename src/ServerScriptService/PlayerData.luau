@@ -37,7 +37,7 @@ local function defaultData()
 		Upgrades = {},          -- [upgradeKey] = level (see Config.Upgrades)
 		Built = {},             -- [stageId] = true for bought base buildings (BaseBuild; BuildVersion is set by its migration)
 		Cosmetics = { Owned = {}, Equipped = {} }, -- Owned["Category.Key"] = true, Equipped[Category] = Key
-		Settings = {},          -- client settings saved for the player (HighDetail, Sfx)
+		Settings = {},          -- client settings saved for the player (HighDetail, Sfx, GameVolume, MusicVolume)
 		Discovered = {},        -- [rarityName] = true
 		Pity = 0,               -- grabs since the last Epic-or-better (per player)
 		ResearchTiers = 0,      -- Research Lab tiers done; each unlocks the next rarity (Phase 4)
