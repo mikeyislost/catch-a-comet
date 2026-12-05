@@ -504,7 +504,7 @@ local function kiosk(parent: Instance, cf: CFrame, title: string, color: Color3,
 		deco({ Name = "Pillar", Size = Vector3.new(0.8, 9, 0.8), CFrame = cf * CFrame.new(x, 8.5, 1.5), Color = Color3.fromRGB(60, 60, 80), Material = Enum.Material.Metal, Parent = model })
 	end
 	local roof = deco({ Name = "Roof", Size = Vector3.new(12, 0.8, 6), CFrame = cf * CFrame.new(0, 13.4, 0.5), Color = color, Material = Enum.Material.SmoothPlastic, Parent = model })
-	billboard(roof, title, UDim2.fromOffset(220, 46), Vector3.new(0, 3, 0), 140)
+	billboard(roof, title, UDim2.fromScale(11, 2.3), Vector3.new(0, 3, 0), 140, false)
 
 	local promptHost = part({
 		Name = "PromptHost",
@@ -586,7 +586,9 @@ local function buildHub(map: Instance, rng: Random)
 			Parent = hub,
 		})
 	end
-	billboard(sculpture, "STARPORT", UDim2.fromOffset(260, 54), Vector3.new(0, 7, 0), 260)
+	-- signs are sized in studs and hidden behind walls, so from far off they shrink instead of piling
+	-- up on each other (mikey, 2026-12-05)
+	billboard(sculpture, "STARPORT", UDim2.fromScale(24, 5), Vector3.new(0, 7, 0), 260, false)
 
 	-- Kiosks on the crater-facing half, each turned to face the middle of the plaza
 	kiosk(hub, origin * CFrame.new(-20, 0.5, -24) * CFrame.Angles(0, math.rad(-140.3), 0), "UPGRADES", Color3.fromRGB(70, 200, 110), "OpenUpgrades", "Upgrade")
