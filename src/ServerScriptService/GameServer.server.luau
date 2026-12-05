@@ -369,23 +369,33 @@ end
 -- Comet parts
 -------------------------------------------------------------------------------
 
--- Rolls a rarity from this player's own 6-tier window (rebirths and research slide it up).
--- `luck` multiplies the weights of the window's 3rd tier and up. Also runs the pity meter.
-local function rollRarity(data, luck: number): string
+-- Picks a position (1-6) in a player's 6-tier window. `luck` multiplies the weights of the
+-- window's 3rd tier and up.
+local function rollWindowPos(luck: number): number
 	local weights, total = {}, 0
 	for pos, w in Config.WindowWeights do
 		weights[pos] = pos >= 3 and w * luck or w
 		total += weights[pos]
 	end
 	local roll = math.random() * total
-	local pos = #weights
 	for i, w in weights do
 		roll -= w
 		if roll <= 0 then
-			pos = i
-			break
+			return i
 		end
 	end
+	return #weights
+end
+
+-- A player's luck for one meteor: the meteor's own luck, plus Uplink and Lucky Sky
+local function playerLuck(data, comet: Part): number
+	return ((comet:GetAttribute("Luck") or 1) + Config.UplinkLuckPerLevel * upLevel(data, "Uplink")) * (1 + 0.05 * perkLevel(data, "LuckySky"))
+end
+
+-- Rolls a rarity from this player's own 6-tier window (rebirths and research slide it up),
+-- or uses `pos` if it was rolled already (a meteor's hint). Also runs the pity meter.
+local function rollRarity(data, luck: number, pos: number?): string
+	pos = pos or rollWindowPos(luck)
 	if pos >= 4 then
 		data.Pity = 0
 	else
@@ -452,6 +462,10 @@ local function makeComet(rarityName: string): Part
 
 	return comet
 end
+
+-- Each landed meteor's roll for every player in the server, made when it lands so each
+-- client can be shown a hint of its own roll. Used when that player grabs it.
+local meteorRolls: { [Part]: { [Player]: number } } = setmetatable({}, { __mode = "k" }) :: any
 
 -- An unrevealed meteor: no rarity until someone grabs it (rolled from the grabber's table)
 local METEOR_GLOW = Color3.fromRGB(255, 130, 50)
@@ -694,6 +708,20 @@ local function spawnComet(luck: number, ignoreCap: boolean?, forcedRarity: strin
 
 		Fx:FireAllClients("Impact", target, glowColor)
 		placeInArena(comet, target)
+		if not forcedRarity then
+			-- Hint: every player gets a faint tint of the rarity this meteor would be for them
+			-- (only they see it). Pity and the Telescope can still lift it at pickup.
+			local rolls = {}
+			for player, profile in PlayerData.All() do
+				if player.Parent then
+					local data = profile.Data
+					rolls[player] = rollWindowPos(playerLuck(data, comet))
+					local bottom = unlockedTiers(data) - #Config.WindowWeights
+					Fx:FireClient(player, "MeteorHint", comet, Config.Rarities[bottom + rolls[player]].Color)
+				end
+			end
+			meteorRolls[comet] = rolls
+		end
 	end)
 end
 
@@ -751,8 +779,9 @@ function pickUp(player: Player, comet: Part)
 			-- Reveal: roll from the grabber's own drop table. The rarity sticks from now on,
 			-- through bonks, drops and steals.
 			local data = profile.Data
-			local luck = ((comet:GetAttribute("Luck") or 1) + Config.UplinkLuckPerLevel * upLevel(data, "Uplink")) * (1 + 0.05 * perkLevel(data, "LuckySky"))
-			local rarityName = rollRarity(data, luck)
+			local rolls = meteorRolls[comet]
+			meteorRolls[comet] = nil
+			local rarityName = rollRarity(data, playerLuck(data, comet), rolls and rolls[player])
 			-- Telescope: +3% per level to bump it one more tier (never past what you've unlocked)
 			local idx = Config.RarityIndex(rarityName)
 			local tele = upLevel(data, "Telescope")

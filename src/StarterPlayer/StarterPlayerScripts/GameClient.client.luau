@@ -1284,8 +1284,23 @@ Notify.OnClientEvent:Connect(function(text: string, kind: string?)
 	end
 end)
 
-Fx.OnClientEvent:Connect(function(kind: string, position: Vector3?, color: Color3?)
-	if kind == "Impact" and position then
+Fx.OnClientEvent:Connect(function(kind: string, position: any, color: Color3?)
+	if kind == "MeteorHint" and typeof(position) == "Instance" and color then
+		-- a faint tint of the rarity this meteor would be for you (other players see their own)
+		local meteor = position :: BasePart
+		if meteor:GetAttribute("Rarity") then
+			return
+		end
+		meteor.Color = meteor.Color:Lerp(color, 0.25)
+		local light = meteor:FindFirstChildOfClass("PointLight")
+		if light then
+			light.Color = light.Color:Lerp(color, 0.5)
+		end
+		local sparkles = meteor:FindFirstChild("Sparkles") :: ParticleEmitter?
+		if sparkles then
+			sparkles.Color = ColorSequence.new(sparkles.Color.Keypoints[1].Value, color)
+		end
+	elseif kind == "Impact" and position then
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local dist = root and (root.Position - position).Magnitude or 1000
 		if dist < 120 then
