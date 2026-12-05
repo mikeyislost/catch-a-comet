@@ -93,9 +93,9 @@ Adding rarer tiers alone would mean *more* waiting. So the drop table is a **6-t
 
 Later variety at low cost: variants (Shiny ×2, Golden ×5) on any tier. That gives 12 tiers × 3 Index entries without new rarities.
 
-### Research Lab (new building)
+### Research Lab (a room inside the observatory, decided by mikey on 2026-12-05)
 
-- A mid-run build step in the observatory, either a wing room or a new annex.
+- A room inside the observatory, built as a mid-run step. It fits one of the ground-floor wings. Its equipment fills in as research tiers are bought.
 - It spends **Stardust + Research Points**. RP come from catches (more for higher rarity) and bounties.
 - Research tiers:
   - Celestial
@@ -148,12 +148,12 @@ The +25% income per rebirth is replaced by the sliding table plus the perks. Nob
 2. Downtime v1: per-player comet top-up, pity meter, fragments, next-upgrade pointer.
 3. Rarity ladder plus sliding window, 12 Index plinths and locked labels.
 4. Rebirth Shop v1: tokens and the perk table above.
-5. Research Lab building plus research tiers.
+5. Research Lab room plus research tiers.
 6. Bounties (the planned quests), then the 7-player test and tuning.
 
 ## Questions for mikey
 
 - What should the rebirth currency be called: Rebirth Tokens, Star Cores or Nova Shards?
 - Are the rarity names OK, especially Celestial, Nebula, Quasar, Supernova, Void and Singularity?
-- What should the research building be called: Research Lab, Comet Lab or Spectroscopy Lab? Should it be a build step in the observatory or its own building?
+- What should the research room be called: Research Lab, Comet Lab or Spectroscopy Lab? (Decided: it's a room inside the observatory.)
 - Is it OK to remove the +25% income per rebirth in favour of the sliding table plus perks?
