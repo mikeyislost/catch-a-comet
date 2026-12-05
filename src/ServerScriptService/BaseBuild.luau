@@ -103,6 +103,8 @@ BaseBuild.Spots = {
 	Rebirth = Vector3.new(30, FLOOR, -77),
 	Forge = Vector3.new(-50, G, -4), -- west (Vault) wing, beside the Star Forge's path from the door
 	F = Vector3.new(-50, G, -4), -- Forge levels are bought in the Upgrades tab only, never on the floor
+	Ring = Vector3.new(44, G, -2), -- east (Refinery) wing, in front of the ring
+	O = Vector3.new(44, G, -2), -- Ring levels are bought in the Upgrades tab only, never on the floor
 }
 for i, p in BaseBuild.PadPositions do
 	BaseBuild.Spots["P" .. i] = Vector3.new(p.X, G, p.Z) -- a pad's button sits where the pad will appear
@@ -1014,6 +1016,31 @@ for lv = 1, 10 do
 		return { Box("ForgeBand", -64.1, -61.4, -0.1, 2.6, y - 0.2, y, { Color = RGB(255, 140, 40), Material = Enum.Material.Neon }) }
 	end)
 end
+-- Orbital Ring (Rebirth 6 wing, placeholder greybox, inside the Refinery wing between the tank
+-- rows): a plinth with a console and an upright ring of 10 segments facing the wing's doorway.
+-- GameServer lights RingSeg1..10 as the delivery chain grows. Price GUESS, like the forge's.
+local RING_X, RING_Z, RING_Y, RING_R = 53, -2, G + 9, 6
+build("Ring", "Orbital Ring", 600000000, function()
+	local list = {
+		Cyl("RingPlinth", 1, 10, RING_X, G, RING_Z, { Color = "Steel", Collide = true }),
+		P("RingPylon", Vector3.new(1.2, 3, 1.2), RING_X, G + 2.5, RING_Z, { Color = "Dark" }),
+		P("RingCore", Vector3.new(1.6, 1.6, 1.6), RING_X, RING_Y, RING_Z, { Color = RGB(120, 200, 255), Material = Enum.Material.Neon, Shape = Enum.PartType.Ball }),
+		P("RingConsole", Vector3.new(1.5, 3, 3), RING_X - 4, G + 2.5, RING_Z, { Color = "Metal", Collide = true }),
+	}
+	for i = 1, 10 do
+		local a = math.rad((i - 1) * 36)
+		local cf = CFrame.new(RING_X, RING_Y + math.cos(a) * RING_R, RING_Z + math.sin(a) * RING_R) * CFrame.Angles(a, 0, 0)
+		table.insert(list, PC("RingSeg" .. i, Vector3.new(0.8, 0.8, 3.6), cf, { Color = "Steel", Material = Enum.Material.Metal }))
+	end
+	return list
+end)
+-- Ring levels (effects in Config.OrbitalRing.Levels): a small moon joins the ring's orbit per level
+for lv = 1, 10 do
+	level("Ring", "Ring", lv, "O", function()
+		local a = math.rad((lv - 1) * 36 + 18)
+		return { P("RingMoon", Vector3.new(0.9, 0.9, 0.9), RING_X, RING_Y + math.cos(a) * (RING_R + 1.4), RING_Z + math.sin(a) * (RING_R + 1.4), { Color = RGB(200, 230, 255), Material = Enum.Material.Neon, Shape = Enum.PartType.Ball }) }
+	end)
+end
 table.insert(Stages, { Id = "Rebirth", Name = "Rebirth", Spot = "Rebirth", Kind = "Rebirth", Prereq = lastBuild, Build = function()
 	local x, z = 30, -84
 	return {
@@ -1043,6 +1070,7 @@ local TIERS = {
 	{ Building = "B11", Steps = { "B11", "Pad11", "Speed9", "Telescope8", "Refinery7", "Refinery8", "Tractor5" } },
 	{ Building = "B11", Steps = { "Pad12", "Speed10", "Telescope9", "Telescope10", "Refinery9", "Refinery10" } },
 	{ Building = "Forge", Steps = { "Forge", "Forge1", "Forge2", "Forge3", "Forge4", "Forge5", "Forge6", "Forge7", "Forge8", "Forge9", "Forge10" } },
+	{ Building = "Ring", Steps = { "Ring", "Ring1", "Ring2", "Ring3", "Ring4", "Ring5", "Ring6", "Ring7", "Ring8", "Ring9", "Ring10" } },
 }
 local tierOf = {}
 for tier, def in TIERS do

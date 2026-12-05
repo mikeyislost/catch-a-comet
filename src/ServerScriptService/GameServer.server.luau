@@ -98,7 +98,9 @@ local function incomeRate(data): number
 	-- Stardust Refinery: +10% per level
 	-- Star Forge income booster (Config.StarForge.Boosters)
 	local boost = (data.IncomeBoostUntil or 0) > now() and (data.IncomeBoostMult or 1) or 1
-	return total * (1 + 0.1 * upLevel(data, "Refinery")) * boost * (AdminApi.IncomeMult[data] or 1)
+	-- Orbital Ring boost (Config.OrbitalRing)
+	local ring = (data.RingUntil or 0) > now() and Config.OrbitalRing.Mult or 1
+	return total * (1 + 0.1 * upLevel(data, "Refinery")) * boost * ring * (AdminApi.IncomeMult[data] or 1)
 end
 
 -- Cosmetics data helpers --------------------------------------------------------
@@ -902,6 +904,104 @@ local function storeComet(player: Player, rarityName: string): string
 	)
 end
 
+-- Orbital Ring (Rebirth 6 wing): comets brought home within the level's Window seconds of each
+-- other build a chain; at Links the ring is charged, and its owner presses it for Seconds of
+-- x Mult income while arena comets near them slide toward them. Numbers: Config.OrbitalRing
+local ringChain = {} -- [Player] = { Count = links, At = os.clock() of the last delivery }
+
+local function ringLevel(data)
+	return Config.OrbitalRing.Levels[upLevel(data, "Ring")] or Config.OrbitalRing.Levels[0]
+end
+
+local function ringChainCount(player: Player, data): number
+	local c = ringChain[player]
+	if not c then
+		return 0
+	end
+	local lv = ringLevel(data)
+	if c.Count >= lv.Links then
+		return lv.Links -- a charged ring keeps its charge until it's used
+	end
+	return os.clock() - c.At <= lv.Window and c.Count or 0
+end
+
+local function ringText(player: Player, data): string
+	local lv = ringLevel(data)
+	local left = (data.RingUntil or 0) - now()
+	if left > 0 then
+		return ("Orbital Ring\nACTIVE: x%d income, %d s"):format(Config.OrbitalRing.Mult, left)
+	end
+	local n = ringChainCount(player, data)
+	if n >= lv.Links then
+		return "Orbital Ring\nCHARGED! Press E"
+	end
+	return ("Orbital Ring\nChain %d/%d\nBring comets home %d s apart"):format(n, lv.Links, lv.Window)
+end
+
+-- Counts a delivery toward the chain. Returns text for the deposit message.
+local function ringOnDeposit(player: Player): string
+	local profile = PlayerData.Get(player)
+	local data = profile and profile.Data
+	if not data or not (data.Built and data.Built.Ring) or (data.RingUntil or 0) > now() then
+		return ""
+	end
+	local lv = ringLevel(data)
+	local n = ringChainCount(player, data)
+	if n >= lv.Links then
+		return ""
+	end
+	n += 1
+	ringChain[player] = { Count = n, At = os.clock() }
+	if n >= lv.Links then
+		Notify:FireClient(player, "Orbital Ring CHARGED! Press it in your Refinery wing.", "Big")
+	end
+	return ("  Ring chain %d/%d"):format(n, lv.Links)
+end
+
+local function useRing(player: Player)
+	local profile = PlayerData.Get(player)
+	local data = profile and profile.Data
+	if not data or not (data.Built and data.Built.Ring) then
+		return
+	end
+	local lv = ringLevel(data)
+	if (data.RingUntil or 0) > now() then
+		Notify:FireClient(player, "The Orbital Ring is already active.")
+		return
+	elseif ringChainCount(player, data) < lv.Links then
+		Notify:FireClient(player, ("Charge the ring first: bring %d comets home, each within %d s of the last."):format(lv.Links, lv.Window), "Bad")
+		return
+	end
+	ringChain[player] = nil
+	data.RingUntil = now() + lv.Seconds
+	refreshAttributes(player)
+	Notify:FireClient(player, ("ORBITAL RING! x%d income for %d s, and comets near you drift your way."):format(Config.OrbitalRing.Mult, lv.Seconds), "Big")
+end
+
+-- While a player's ring is active, arena comets within PullRadius slide toward them
+task.spawn(function()
+	local cfg = Config.OrbitalRing
+	while true do
+		local dt = task.wait(0.1)
+		for _, player in Players:GetPlayers() do
+			local profile = PlayerData.Get(player)
+			local root = getRoot(player)
+			if profile and root and (profile.Data.RingUntil or 0) > now() then
+				for _, comet in Map.Comets:GetChildren() do
+					if comet:IsA("BasePart") and comet:GetAttribute("State") == "Arena" then
+						-- shortcut: slides flat at the comet's own height; drop to the ground if the crater floor needs it
+						local offset = Vector3.new(root.Position.X - comet.Position.X, 0, root.Position.Z - comet.Position.Z)
+						local d = offset.Magnitude
+						if d > 4 and d < cfg.PullRadius then
+							comet.CFrame += offset.Unit * math.min(d - 4, cfg.PullSpeed * dt)
+						end
+					end
+				end
+			end
+		end
+	end
+end)
+
 local function deposit(player: Player)
 	local comet = carrying[player]
 	if not comet then
@@ -911,7 +1011,7 @@ local function deposit(player: Player)
 	local rarityName = comet:GetAttribute("Rarity") :: string
 	comet:Destroy()
 
-	local message = storeComet(player, rarityName)
+	local message = storeComet(player, rarityName) .. ringOnDeposit(player)
 	renderPlot(player)
 	applySpeed(player)
 	refreshAttributes(player)
@@ -1372,6 +1472,52 @@ function renderBase(player: Player, animate: boolean?)
 					useForge(who)
 				else
 					Notify:FireClient(who, ("This is %s's forge."):format(player.DisplayName))
+				end
+			end)
+		elseif p.Name == "RingConsole" and not p:FindFirstChildOfClass("ProximityPrompt") then
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.ActionText = "Fire ring"
+			prompt.ObjectText = "Orbital Ring"
+			prompt.HoldDuration = 0
+			prompt.MaxActivationDistance = 10
+			prompt.RequiresLineOfSight = false
+			prompt.Parent = p
+			local gui = Instance.new("BillboardGui")
+			gui.Size = UDim2.fromOffset(220, 66)
+			gui.StudsOffset = Vector3.new(0, 4, 0)
+			gui.MaxDistance = 80
+			gui.Parent = p
+			local text = Instance.new("TextLabel")
+			text.Size = UDim2.fromScale(1, 1)
+			text.BackgroundTransparency = 1
+			text.TextScaled = true
+			text.Font = Enum.Font.GothamBlack
+			text.TextColor3 = Color3.fromRGB(150, 210, 255)
+			text.TextStrokeTransparency = 0.1
+			text.Parent = gui
+			-- the ring's 10 segments light up with the chain; all of them glow while it's active
+			local visuals = plot.UpgradeVisuals
+			task.spawn(function()
+				while p.Parent do
+					text.Text = ringText(player, data)
+					local lv = ringLevel(data)
+					local active = (data.RingUntil or 0) > now()
+					local lit = active and 10 or math.floor(ringChainCount(player, data) / lv.Links * 10)
+					for i = 1, 10 do
+						local seg = visuals:FindFirstChild("RingSeg" .. i)
+						if seg and seg:IsA("BasePart") then
+							seg.Material = i <= lit and Enum.Material.Neon or Enum.Material.Metal
+							seg.Color = i <= lit and (active and Color3.fromRGB(255, 220, 120) or Color3.fromRGB(120, 200, 255)) or BaseBuild.Palette.Steel
+						end
+					end
+					task.wait(0.5)
+				end
+			end)
+			prompt.Triggered:Connect(function(who)
+				if who == player then
+					useRing(who)
+				else
+					Notify:FireClient(who, ("This is %s's Orbital Ring."):format(player.DisplayName))
 				end
 			end)
 		elseif p.Name == "LabTerminal" and not p:FindFirstChildOfClass("ProximityPrompt") then
@@ -1978,6 +2124,7 @@ local function doRebirth(player: Player, data)
 	data.Upgrades = {}
 	data.Built = {} -- the observatory goes back to a bare slab
 	data.Forge = nil
+	ringChain[player] = nil
 	renderPlot(player)
 	applySpeed(player)
 	local plot = playerPlot[player]
@@ -2580,6 +2727,7 @@ local function onPlayerRemoving(player: Player)
 	bonkReady[player] = nil
 	freeShieldUntil[player] = nil
 	freeShieldReady[player] = nil
+	ringChain[player] = nil
 
 	PlayerData.Release(player)
 end

@@ -127,6 +127,8 @@ Config.Upgrades = {
 	{ Key = "Uplink", Name = "Satellite Uplink", Max = 3, Base = 2500, Growth = 4, Costs = { 2000, 7100, 26600 }, Desc = "Pings lucky meteors (core and shower) and adds luck to every meteor you grab" },
 	-- Rebirth 5 wing (levels in Config.StarForge.Levels). Price GUESS: ~2 min of Rebirth 5 income, rising
 	{ Key = "Forge", Name = "Star Forge", Max = 10, Base = 100000000, Growth = 1.15, MinRebirths = 5, Desc = "Faster burns, more double tier-ups and boosters" },
+	-- Rebirth 6 wing (levels in Config.OrbitalRing.Levels). Price GUESS, like the forge's
+	{ Key = "Ring", Name = "Orbital Ring", Max = 10, Base = 300000000, Growth = 1.15, MinRebirths = 6, Desc = "Shorter chains, a longer chain window and a longer boost" },
 }
 
 function Config.GetUpgrade(key: string)
@@ -377,6 +379,32 @@ Config.StarForge = {
 		{ Key = "Speed10", Name = "+10 speed for 2 minutes", Kind = "Speed", Amount = 10, Seconds = 120, Weight = 20 },
 	},
 }
+
+-- Orbital Ring (Rebirth 6 wing). Comets brought home within Window seconds of each other build
+-- a chain; at Links the ring is charged. Pressing it gives Seconds of x Mult income and pulls
+-- arena comets within PullRadius toward you at PullSpeed studs/s. All values are GUESSES.
+Config.OrbitalRing = {
+	Name = "Orbital Ring",
+	MinRebirths = 6,
+	Mult = 2,
+	PullRadius = 60,
+	PullSpeed = 12,
+	-- per Ring level (0 = just built)
+	Levels = {
+		[0] = { Links = 10, Window = 20, Seconds = 60 },
+		[1] = { Links = 10, Window = 22, Seconds = 64 },
+		[2] = { Links = 9, Window = 24, Seconds = 68 },
+		[3] = { Links = 9, Window = 26, Seconds = 72 },
+		[4] = { Links = 8, Window = 28, Seconds = 76 },
+		[5] = { Links = 8, Window = 30, Seconds = 80 },
+		[6] = { Links = 7, Window = 32, Seconds = 84 },
+		[7] = { Links = 7, Window = 34, Seconds = 88 },
+		[8] = { Links = 6, Window = 36, Seconds = 92 },
+		[9] = { Links = 6, Window = 38, Seconds = 96 },
+		[10] = { Links = 5, Window = 40, Seconds = 100 },
+	},
+}
+
 local FORGED_PREFIX = "Forged "
 local forgedCache = {}
 
