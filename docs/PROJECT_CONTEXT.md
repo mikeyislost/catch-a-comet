@@ -39,7 +39,7 @@ A Roblox collect-and-steal **simulation** game. You're a comet hunter: comets fa
 
 ## 4. World layout (studs)
 - Crater radius 85 at the origin, with a glowing impact core (radius 13). Ground top is y = 0.
-- 10 plots in a ring at radius 250. Each plot is **64 × 64**, and its local **−Z faces the crater**.
+- 10 plots in a ring at radius 250. Each plot is **90 × 90** (since 2026-12-05) and starts as a bare slab that grows through the 47 `BaseBuild` stages; its local **−Z faces the crater**. Greybox pieces live in `UpgradeVisuals` and keep stable names so meshes can replace them.
   - Observatory tower: cylinder Ø9 × 18 at local (25, 9, 25), with a **dome Ø12 centred at y = 18** on top.
   - Telescope: a tube about 12 long pointing toward the crater, tilted up 35°.
   - Deposit pad: Ø14 at local (0, 1.2, −22). Comet pads: Ø8, rows at z = −2, 9, 20 and columns at x = −24, −12, 0, 12.
