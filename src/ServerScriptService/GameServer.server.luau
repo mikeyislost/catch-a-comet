@@ -1716,7 +1716,7 @@ function renderBase(player: Player, animate: boolean?)
 			prompt.Parent = p
 			local gui = Instance.new("BillboardGui")
 			gui.Size = UDim2.fromOffset(220, 60)
-			gui.StudsOffset = Vector3.new(0, 10, 0) -- above the bunker roof
+			gui.StudsOffset = Vector3.new(0, 12.5, 0) -- clear of the bunker roof
 			gui.MaxDistance = 80
 			gui.Parent = p
 			local text = Instance.new("TextLabel")

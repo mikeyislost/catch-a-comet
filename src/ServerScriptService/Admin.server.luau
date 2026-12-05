@@ -296,6 +296,9 @@ Commands.ResetOwnSave = function(admin, t, args)
 	data.Discovered = {}
 	data.TutorialDone = false
 	data.Cosmetics = { Owned = {}, Equipped = {} }
+	data.PendingOffline = 0 -- the real save's offline earnings would leak into the test run
+	data.DeepVault = {}
+	data.DeepVaultPaid = 0
 	return true, "Fresh start for this session. Your real save is untouched (saving is off)."
 end
 
