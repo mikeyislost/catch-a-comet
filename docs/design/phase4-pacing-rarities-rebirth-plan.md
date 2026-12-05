@@ -105,6 +105,16 @@ Players in one server can be at different rebirths and research levels, so the d
 
 Side effect: players can no longer spot the best comet from a distance. Shower meteors (and the impact core) are still the "lucky" ones to run for. The economy sim assumes this.
 
+## Built 2026-12-05 (place version 41): per-player meteor rolls and the 12-tier ladder
+
+- **Meteors fall unrevealed.** Rarity is rolled on pickup from the grabber's own window, then revealed with a pop and a colour change. The rarity sticks through drops, bonks and steals.
+- **Lucky meteors:** shower meteors, and the 20% of single drops that land in the glowing core, roll at x3 luck.
+- **Satellite Uplink** (mikey's pick via the decision card, relayed): pings where lucky meteors land, and adds +0.5 luck per level to every meteor you grab.
+- **Unlock rule** (mikey's pick via the decision card, relayed): each rebirth OR each research tier unlocks the next rarity, whichever comes first. Research lets players get ahead between rebirths, and the 6-tier window slides up with each unlock.
+- **Pity is per player:** the window's 4th tier is guaranteed within 15 grabs.
+- **The Comet Index** has 12 plinths ("Locked: rebirth or research" until unlocked). The Starport wall shows 2 rows of 6, and the HUD Index shows 12 dots.
+- **Not built yet:** the Research Lab, so only rebirths unlock new tiers for now.
+
 ### Research Lab (a room inside the observatory, decided by mikey on 2026-12-05)
 
 - A room inside the observatory, built as a mid-run step. It fits one of the ground-floor wings. Its equipment fills in as research tiers are bought.

@@ -457,16 +457,16 @@ indexRow.Position = UDim2.fromOffset(10, 42)
 indexRow.Parent = indexCard
 local indexLayout = Instance.new("UIListLayout")
 indexLayout.FillDirection = Enum.FillDirection.Horizontal
-indexLayout.Padding = UDim.new(0, 8)
+indexLayout.Padding = UDim.new(0, 4)
 indexLayout.Parent = indexRow
 local indexDots = {}
 for i, r in Config.Rarities do
 	local dot = Instance.new("Frame")
 	dot.LayoutOrder = i
-	dot.Size = UDim2.fromOffset(40, 40)
+	dot.Size = UDim2.fromOffset(26, 26) -- 12 rarities fit in one row
 	dot.BackgroundColor3 = r.Color
 	dot.Parent = indexRow
-	corner(dot, 20)
+	corner(dot, 13)
 	stroke(dot)
 	indexDots[r.Name] = dot
 end

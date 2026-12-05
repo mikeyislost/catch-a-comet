@@ -104,11 +104,11 @@ for i, p in BaseBuild.PadPositions do
 	BaseBuild.Spots["P" .. i] = Vector3.new(p.X, G, p.Z) -- a pad's button sits where the pad will appear
 end
 
--- Comet Index: six alcove plinths around the upper-floor Planetarium (centre (-49, 48)).
--- The gap at about -32 degrees is the walkway in from the bridge door.
+-- Comet Index: one plinth per rarity (12) in a ring around the upper-floor Planetarium
+-- (centre (-49, 48)). The gap at about -32 degrees is the walkway in from the bridge door.
 BaseBuild.PlinthPositions = {}
-for _, deg in { 30, 90, 150, 210, 270, 330 } do
-	local a = math.rad(deg + 30)
+for i = 0, 11 do
+	local a = math.rad(350 + i * 26)
 	table.insert(BaseBuild.PlinthPositions, Vector3.new(-49 + math.cos(a) * 13, 0, 48 + math.sin(a) * 13))
 end
 BaseBuild.GALLERY_FLOOR = U

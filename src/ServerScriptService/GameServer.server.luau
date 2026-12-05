@@ -170,6 +170,10 @@ local function shieldCooldown(data): number
 	return math.max(30, Config.FreeShieldCooldown - 15 * upLevel(data, "ShieldGen"))
 end
 
+local function unlockedTiers(data): number
+	return Config.UnlockedTiers(data.Rebirths, data.ResearchTiers)
+end
+
 local function canRebirth(data): boolean
 	return observatoryLevel(data) >= Config.RebirthMinObsLevel and data.Pads >= Config.RebirthMinPads
 end
@@ -209,6 +213,8 @@ local function refreshAttributes(player: Player)
 	local plot = playerPlot[player]
 
 	player:SetAttribute("Rate", incomeRate(data))
+	player:SetAttribute("Pity", data.Pity or 0)
+	player:SetAttribute("UnlockedTiers", unlockedTiers(data))
 	player:SetAttribute("SpeedLevel", data.SpeedLevel)
 	player:SetAttribute("Pads", data.Pads)
 	player:SetAttribute("CometCount", #data.Comets)
@@ -326,25 +332,38 @@ end
 -- Comet parts
 -------------------------------------------------------------------------------
 
-local function rollRarity(luck: number): string
-	local total = 0
-	local weights = {}
-	for i, r in Config.Rarities do
-		local w = r.Weight
-		if i >= 3 then
-			w *= luck
-		end
-		weights[i] = w
-		total += w
+-- Rolls a rarity from this player's own 6-tier window (rebirths and research slide it up).
+-- `luck` multiplies the weights of the window's 3rd tier and up. Also runs the pity meter.
+local function rollRarity(data, luck: number): string
+	local weights, total = {}, 0
+	for pos, w in Config.WindowWeights do
+		weights[pos] = pos >= 3 and w * luck or w
+		total += weights[pos]
 	end
 	local roll = math.random() * total
-	for i, r in Config.Rarities do
-		roll -= weights[i]
+	local pos = #weights
+	for i, w in weights do
+		roll -= w
 		if roll <= 0 then
-			return r.Name
+			pos = i
+			break
 		end
 	end
-	return Config.Rarities[1].Name
+	if pos >= 4 then
+		data.Pity = 0
+	else
+		data.Pity = (data.Pity or 0) + 1
+		if data.Pity >= Config.PityCatches then
+			pos, data.Pity = 4, 0
+		end
+	end
+	local bottom = unlockedTiers(data) - #Config.WindowWeights
+	return Config.Rarities[bottom + pos].Name
+end
+
+local function cometSize(rarityName: string): Vector3
+	-- grows per rarity, capped so the top tiers still fit on a pad
+	return Vector3.new(3.5, 3.5, 3.5) * (1 + (math.min(Config.RarityIndex(rarityName), 9) - 1) * 0.12)
 end
 
 local function makeComet(rarityName: string): Part
@@ -352,7 +371,7 @@ local function makeComet(rarityName: string): Part
 	local comet = Instance.new("Part")
 	comet.Name = "Comet"
 	comet.Shape = Enum.PartType.Ball
-	comet.Size = Vector3.new(3.5, 3.5, 3.5) * (1 + (Config.RarityIndex(rarityName) - 1) * 0.12)
+	comet.Size = cometSize(rarityName)
 	comet.Material = Enum.Material.Neon
 	comet.Color = rarity.Color
 	comet.Anchored = true
@@ -397,10 +416,39 @@ local function makeComet(rarityName: string): Part
 	return comet
 end
 
+-- An unrevealed meteor: no rarity until someone grabs it (rolled from the grabber's table)
+local METEOR_GLOW = Color3.fromRGB(255, 130, 50)
+local LUCKY_GLOW = Color3.fromRGB(255, 210, 80)
+local function makeMeteor(lucky: boolean): Part
+	local meteor = makeComet(Config.Rarities[1].Name)
+	meteor:SetAttribute("Rarity", nil)
+	meteor.Material = Enum.Material.Slate
+	meteor.Color = Color3.fromRGB(85, 75, 80)
+	local glow = lucky and LUCKY_GLOW or METEOR_GLOW
+	local light = meteor:FindFirstChildOfClass("PointLight")
+	if light then
+		light.Color = glow
+		light.Brightness = lucky and 2 or 1
+	end
+	local sparkles = meteor:FindFirstChild("Sparkles") :: ParticleEmitter?
+	if sparkles then
+		sparkles.Color = ColorSequence.new(glow)
+		sparkles.Rate = lucky and 40 or 12
+	end
+	local gui = meteor:FindFirstChildOfClass("BillboardGui")
+	local label = gui and gui:FindFirstChildOfClass("TextLabel")
+	if label then
+		label.Text = lucky and "LUCKY\nmeteor" or "Meteor"
+		label.TextColor3 = glow
+	end
+	return meteor
+end
+
 local function addPrompt(comet: Part, actionText: string): ProximityPrompt
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = actionText
-	prompt.ObjectText = comet:GetAttribute("Rarity") .. " Comet"
+	local rarityName = comet:GetAttribute("Rarity")
+	prompt.ObjectText = rarityName and (rarityName .. " Comet") or "Meteor"
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 10
 	prompt.RequiresLineOfSight = false
@@ -472,14 +520,17 @@ local function retintComet(comet: Part, rarityName: string)
 	local rarity = Config.GetRarity(rarityName)
 	comet:SetAttribute("Rarity", rarityName)
 	comet.Color = rarity.Color
-	comet.Size = Vector3.new(3.5, 3.5, 3.5) * (1 + (Config.RarityIndex(rarityName) - 1) * 0.12)
+	comet.Size = cometSize(rarityName)
+	comet.Material = Enum.Material.Neon -- a revealed meteor turns into a glowing comet
 	local light = comet:FindFirstChildOfClass("PointLight")
 	if light then
 		light.Color = rarity.Color
+		light.Brightness = 2
 	end
 	local sparkles = comet:FindFirstChild("Sparkles")
 	if sparkles then
-		(sparkles :: ParticleEmitter).Color = ColorSequence.new(rarity.Color)
+		(sparkles :: ParticleEmitter).Color = ColorSequence.new(rarity.Color);
+		(sparkles :: ParticleEmitter).Rate = 10 + Config.RarityIndex(rarityName) * 8
 	end
 	local gui = comet:FindFirstChildOfClass("BillboardGui")
 	local label = gui and gui:FindFirstChildOfClass("TextLabel")
@@ -521,9 +572,9 @@ local function placeInArena(comet: Part, position: Vector3)
 	scheduleDespawn(comet)
 end
 
-local function randomArenaPoint(rarityName: string?): Vector3
-	-- Rare-or-better comets favour the glowing impact core in the middle of the crater
-	if rarityName and Map.CoreRadius and Config.RarityIndex(rarityName) >= 3 and math.random() < (Config.CoreChance or 0) then
+local function randomArenaPoint(inCore: boolean): Vector3
+	-- Lucky single drops land in the glowing impact core in the middle of the crater
+	if inCore and Map.CoreRadius then
 		local rc = math.sqrt(math.random()) * Map.CoreRadius
 		local ac = math.random() * math.pi * 2
 		return Vector3.new(math.cos(ac) * rc, 2.5, math.sin(ac) * rc)
@@ -539,17 +590,23 @@ local function spawnComet(luck: number, ignoreCap: boolean?, forcedRarity: strin
 	end
 	arenaCometCount += 1
 
-	local rarityName = forcedRarity or rollRarity(luck)
-	local rarity = Config.GetRarity(rarityName)
-	local target = randomArenaPoint(rarityName)
+	-- Meteors fall unrevealed. Lucky ones (showers, and the share that lands in the core)
+	-- roll with extra luck for whoever grabs them. Admin-spawned comets come pre-revealed.
+	local inCore = not forcedRarity and luck <= 1 and math.random() < Config.CoreChance
+	local meteorLuck = luck > 1 and luck or (inCore and Config.CoreLuck or 1)
+	local lucky = meteorLuck > 1
+	local target = randomArenaPoint(inCore)
+	local glowColor = forcedRarity and Config.GetRarity(forcedRarity).Color or (lucky and LUCKY_GLOW or METEOR_GLOW)
 
-	-- Satellite Uplink: early ping for rare drops (Lv1 Legendary+, Lv2 Epic+, Lv3 Rare+)
-	local idx = Config.RarityIndex(rarityName)
-	for player, profile in PlayerData.All() do
-		local uplink = upLevel(profile.Data, "Uplink")
-		if uplink > 0 and player.Parent and idx >= 6 - uplink then
-			Fx:FireClient(player, "Uplink", target, rarity.Color)
-			Notify:FireClient(player, ("Uplink: a %s comet is about to land!"):format(string.upper(rarityName)), "Good")
+	-- Satellite Uplink: pings where lucky meteors land
+	if lucky then
+		for player, profile in PlayerData.All() do
+			if player.Parent and upLevel(profile.Data, "Uplink") > 0 then
+				Fx:FireClient(player, "Uplink", target, LUCKY_GLOW)
+				if inCore then
+					Notify:FireClient(player, "Uplink: a LUCKY meteor is landing in the core!", "Good")
+				end
+			end
 		end
 	end
 
@@ -573,7 +630,8 @@ local function spawnComet(luck: number, ignoreCap: boolean?, forcedRarity: strin
 	):Play()
 
 	task.delay(Config.LandingWarning - 0.6, function()
-		local comet = makeComet(rarityName)
+		local comet = forcedRarity and makeComet(forcedRarity) or makeMeteor(lucky)
+		comet:SetAttribute("Luck", meteorLuck)
 		comet.CFrame = CFrame.new(target + Vector3.new(30, 160, 20))
 		comet:SetAttribute("State", "Falling")
 		comet.Parent = Map.Comets
@@ -591,12 +649,8 @@ local function spawnComet(luck: number, ignoreCap: boolean?, forcedRarity: strin
 		boom.DestroyJointRadiusPercent = 0
 		boom.Parent = Workspace
 
-		Fx:FireAllClients("Impact", target, rarity.Color)
+		Fx:FireAllClients("Impact", target, glowColor)
 		placeInArena(comet, target)
-
-		if Config.RarityIndex(rarityName) >= 5 then
-			notifyAll(("A %s comet just landed in the crater!"):format(string.upper(rarityName)), "Big")
-		end
 	end)
 end
 
@@ -649,15 +703,33 @@ function pickUp(player: Player, comet: Part)
 	end
 	if attachToPlayer(player, comet) then
 		arenaCometCount -= 1
-		-- Telescope: +3% per level to bump the comet up one rarity
 		local profile = PlayerData.Get(player)
-		local tele = profile and upLevel(profile.Data, "Telescope") or 0
-		local idx = Config.RarityIndex(comet:GetAttribute("Rarity"))
-		if tele > 0 and idx < #Config.Rarities and math.random() < 0.03 * tele then
-			local better = Config.Rarities[idx + 1].Name
-			retintComet(comet, better)
+		if profile and not comet:GetAttribute("Rarity") then
+			-- Reveal: roll from the grabber's own drop table. The rarity sticks from now on,
+			-- through bonks, drops and steals.
+			local data = profile.Data
+			local luck = (comet:GetAttribute("Luck") or 1) + Config.UplinkLuckPerLevel * upLevel(data, "Uplink")
+			local rarityName = rollRarity(data, luck)
+			-- Telescope: +3% per level to bump it one more tier (never past what you've unlocked)
+			local idx = Config.RarityIndex(rarityName)
+			local tele = upLevel(data, "Telescope")
+			local bumped = tele > 0 and idx < unlockedTiers(data) and math.random() < 0.03 * tele
+			if bumped then
+				rarityName = Config.Rarities[idx + 1].Name
+				idx += 1
+			end
+			retintComet(comet, rarityName)
 			Fx:FireClient(player, "Pickup", comet.Position, comet.Color)
-			Notify:FireClient(player, ("Telescope boost! It's actually a %s comet!"):format(string.upper(better)), "Good")
+			if bumped then
+				Notify:FireClient(player, ("Telescope boost! It's a %s comet!"):format(string.upper(rarityName)), "Good")
+			elseif idx >= 3 then
+				Notify:FireClient(player, ("It's a %s comet!"):format(string.upper(rarityName)), "Good")
+			end
+			if idx >= 5 then
+				local article = string.find(rarityName, "^[AEIOU]") and "an" or "a"
+				notifyAll(("%s found %s %s comet!"):format(player.DisplayName, article, string.upper(rarityName)), "Big")
+			end
+			refreshAttributes(player)
 		end
 	end
 end
@@ -1858,10 +1930,6 @@ local function buildPlotExtras(plot)
 	end
 
 	-- Comet Index gallery: a plinth per rarity, hidden until the Gallery is built
-	local total = 0
-	for _, r in Config.Rarities do
-		total += r.Weight
-	end
 	for i, r in Config.Rarities do
 		local pos = BaseBuild.PlinthPositions[i]
 		if pos then
@@ -1903,7 +1971,7 @@ local function buildPlotExtras(plot)
 				local owner = plotOwners[plot.Index]
 				local ownerProfile = owner and PlayerData.Get(owner)
 				if ownerProfile and ownerProfile.Data.Discovered[r.Name] then
-					Notify:FireClient(who, ("%s comet: %.1f%% drop chance, +%s Stardust/s"):format(r.Name, r.Weight / total * 100, Config.FormatNumber(r.Rate)))
+					Notify:FireClient(who, ("%s comet: +%s Stardust/s"):format(r.Name, Config.FormatNumber(r.Rate)))
 				else
 					Notify:FireClient(who, "??? Not discovered yet. Keep catching comets!")
 				end
@@ -1988,6 +2056,7 @@ function refreshBaseExtras(player: Player?, emptyPlot)
 	for _, r in Config.Rarities do
 		local pl = extras.Plinths[r.Name]
 		local discovered = data ~= nil and data.Discovered[r.Name] == true
+		local locked = data ~= nil and Config.RarityIndex(r.Name) > unlockedTiers(data)
 		if discovered then
 			found += 1
 		end
@@ -1999,7 +2068,7 @@ function refreshBaseExtras(player: Player?, emptyPlot)
 			pl.Orb.Material = discovered and Enum.Material.Neon or Enum.Material.SmoothPlastic
 			pl.Light.Enabled = false -- neon is enough; lights are budgeted at 2-3 per base
 			pl.Gui.Enabled = galleryBuilt
-			pl.Label.Text = discovered and (r.Name .. " comet") or "Undiscovered"
+			pl.Label.Text = discovered and (r.Name .. " comet") or locked and "Locked: rebirth or research" or "Undiscovered"
 			pl.Label.TextColor3 = discovered and r.Color or Color3.fromRGB(150, 150, 170)
 		end
 	end

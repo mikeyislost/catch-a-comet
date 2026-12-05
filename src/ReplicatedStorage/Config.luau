@@ -7,25 +7,41 @@ local Config = {}
 
 -- Comets -------------------------------------------------------------------
 
--- Order matters: lowest to highest rarity.
+-- Order matters: lowest to highest rarity. 12 tiers (room for 20); each is about x3 the one below.
 Config.Rarities = {
-	{ Name = "Common",    Weight = 60,  Rate = 1,   Color = Color3.fromRGB(170, 190, 210) },
-	{ Name = "Uncommon",  Weight = 25,  Rate = 3,   Color = Color3.fromRGB(90, 220, 120) },
-	{ Name = "Rare",      Weight = 10,  Rate = 10,  Color = Color3.fromRGB(70, 150, 255) },
-	{ Name = "Epic",      Weight = 4,   Rate = 35,  Color = Color3.fromRGB(180, 90, 255) },
-	{ Name = "Legendary", Weight = 0.9, Rate = 120, Color = Color3.fromRGB(255, 170, 40) },
-	{ Name = "Cosmic",    Weight = 0.1, Rate = 500, Color = Color3.fromRGB(255, 80, 200) },
+	{ Name = "Common",      Rate = 1,      Color = Color3.fromRGB(170, 190, 210) },
+	{ Name = "Uncommon",    Rate = 3,      Color = Color3.fromRGB(90, 220, 120) },
+	{ Name = "Rare",        Rate = 10,     Color = Color3.fromRGB(70, 150, 255) },
+	{ Name = "Epic",        Rate = 35,     Color = Color3.fromRGB(180, 90, 255) },
+	{ Name = "Legendary",   Rate = 120,    Color = Color3.fromRGB(255, 170, 40) },
+	{ Name = "Cosmic",      Rate = 500,    Color = Color3.fromRGB(255, 80, 200) },
+	{ Name = "Celestial",   Rate = 1500,   Color = Color3.fromRGB(255, 240, 170) },
+	{ Name = "Nebula",      Rate = 4500,   Color = Color3.fromRGB(90, 230, 210) },
+	{ Name = "Quasar",      Rate = 13500,  Color = Color3.fromRGB(0, 255, 255) },
+	{ Name = "Supernova",   Rate = 40000,  Color = Color3.fromRGB(255, 90, 40) },
+	{ Name = "Void",        Rate = 120000, Color = Color3.fromRGB(120, 40, 200) },
+	{ Name = "Singularity", Rate = 360000, Color = Color3.fromRGB(255, 255, 255) },
 }
+
+-- Each player's drop table is a 6-tier window on the ladder, with these weights from the
+-- bottom of the window up. Phase 4 decision (2026-12-05): each rebirth OR each research tier
+-- unlocks the next rarity, whichever comes first, and the window slides up one per unlock.
+Config.WindowWeights = { 60, 25, 10, 4, 0.9, 0.1 }
+Config.BaseTiers = 6               -- tiers unlocked from the start (Common..Cosmic)
+Config.PityCatches = 15            -- guarantee the window's 4th tier (Epic at the start) within this many grabs
 
 Config.DropInterval = 12          -- seconds between single comet drops (GUESS, tuned for 10 players)
 Config.LandingWarning = 3         -- seconds the landing marker shows before impact
 Config.CometLifetime = 75         -- seconds an unclaimed comet stays in the crater
-Config.CoreChance = 0.6           -- chance a Rare-or-better comet lands in the glowing impact core
+-- Meteors fall unrevealed; rarity is rolled on pickup from the grabber's own drop table.
+Config.CoreChance = 0.2           -- share of single drops that land in the glowing impact core (lucky)
+Config.CoreLuck = 3               -- core meteors multiply the grabber's Rare-and-up weights
+Config.UplinkLuckPerLevel = 0.5   -- Satellite Uplink: +0.5 luck per level on every meteor you grab
 Config.MaxCometsInArena = 20
 
 Config.ShowerInterval = 300       -- a Meteor Shower every 5 minutes (restock / FOMO timer)
 Config.ShowerCount = 14           -- comets per shower
-Config.ShowerLuck = 3             -- multiplies the weight of Rare and above during showers
+Config.ShowerLuck = 3             -- shower meteors multiply the grabber's Rare-and-up weights
 
 -- Carrying and bonking ------------------------------------------------------
 
@@ -80,7 +96,7 @@ Config.Upgrades = {
 	{ Key = "ShieldGen", Name = "Shield Generator", Max = 5, Base = 800, Growth = 2.5, Desc = "Free shield lasts +10s and recharges 15s faster per level" },
 	{ Key = "Alarm", Name = "Alarm Turret", Max = 5, Base = 700, Growth = 2.5, Desc = "Intruders on your base move 8% slower per level, and you get warned" },
 	{ Key = "Vault", Name = "Stardust Vault", Max = 5, Base = 1000, Growth = 2.6, Costs = { [5] = 38100 }, Desc = "+4h offline cap and +5% offline earnings per level" },
-	{ Key = "Uplink", Name = "Satellite Uplink", Max = 3, Base = 2500, Growth = 4, Costs = { 2000, 7100, 26600 }, Desc = "Pings you where rare comets will land (Legendary+, then Epic+, then Rare+)" },
+	{ Key = "Uplink", Name = "Satellite Uplink", Max = 3, Base = 2500, Growth = 4, Costs = { 2000, 7100, 26600 }, Desc = "Pings lucky meteors (core and shower) and adds luck to every meteor you grab" },
 }
 
 function Config.GetUpgrade(key: string)
@@ -259,6 +275,12 @@ function Config.GetRarity(name: string)
 		end
 	end
 	return Config.Rarities[1]
+end
+
+-- How many rarity tiers a player has unlocked: 6 to start, +1 per rebirth and +1 per
+-- research tier (Research Lab, not built yet), up to the top of the ladder.
+function Config.UnlockedTiers(rebirths: number?, researchTiers: number?): number
+	return math.min(#Config.Rarities, Config.BaseTiers + (rebirths or 0) + (researchTiers or 0))
 end
 
 function Config.RarityIndex(name: string): number

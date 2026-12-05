@@ -37,6 +37,8 @@ local function defaultData()
 		Cosmetics = { Owned = {}, Equipped = {} }, -- Owned["Category.Key"] = true, Equipped[Category] = Key
 		Settings = {},          -- client settings saved for the player (HighDetail, Sfx)
 		Discovered = {},        -- [rarityName] = true
+		Pity = 0,               -- grabs since the last Epic-or-better (per player)
+		ResearchTiers = 0,      -- Research Lab tiers done; each unlocks the next rarity (Phase 4)
 		LastOnline = 0,
 		PendingOffline = 0,
 		StarterPackBought = false,

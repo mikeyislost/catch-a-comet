@@ -606,16 +606,18 @@ local function buildHub(map: Instance, rng: Random)
 	local wallTop = glow({ Name = "IndexWallTrim", Size = Vector3.new(40.4, 0.5, 2.4), CFrame = wallCf * CFrame.new(0, 14.2, 0), Color = Color3.fromRGB(255, 200, 60), Parent = hub })
 	billboard(wallTop, "COMET INDEX", UDim2.fromOffset(240, 44), Vector3.new(0, 3, 0), 140)
 	for i, r in Config.Rarities do
-		local x = -15 + (i - 1) * 6
+		-- two rows of six (12 rarities)
+		local x = -15 + ((i - 1) % 6) * 6
+		local y = i <= 6 and 10.5 or 4.5
 		local orb = glow({
 			Name = "IndexOrb_" .. r.Name,
 			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(3.4, 3.4, 3.4),
-			CFrame = wallCf * CFrame.new(x, 8, -1.6),
+			Size = Vector3.new(2.6, 2.6, 2.6),
+			CFrame = wallCf * CFrame.new(x, y, -1.6),
 			Color = r.Color,
 			Parent = hub,
 		})
-		billboard(orb, ("%s\n+%s/s"):format(r.Name, Config.FormatNumber(r.Rate)), UDim2.fromOffset(90, 36), Vector3.new(0, -3.4, 0), 60, false)
+		billboard(orb, ("%s\n+%s/s"):format(r.Name, Config.FormatNumber(r.Rate)), UDim2.fromOffset(90, 30), Vector3.new(0, -2.6, 0), 60, false)
 	end
 
 	-- Leaderboard slots on either side of the index wall (Leaderboards builds the boards)
