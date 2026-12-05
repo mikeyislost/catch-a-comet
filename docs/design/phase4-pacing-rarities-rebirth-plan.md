@@ -93,6 +93,18 @@ Adding rarer tiers alone would mean *more* waiting. So the drop table is a **6-t
 
 Later variety at low cost: variants (Shiny ×2, Golden ×5) on any tier. That gives 12 tiers × 3 Index entries without new rarities.
 
+### Mixed lobbies: everyone has their own drop table (decided 2026-12-05)
+
+Players in one server can be at different rebirths and research levels, so the drop table can't be shared.
+
+1. Comets fall as **generic meteors** with no rarity.
+2. On **pickup**, the server rolls the rarity from **that player's own drop table** (their window, research and Telescope) and stores it on the comet, server-side only.
+3. The rarity is **revealed on pickup**. A stolen or bonked comet keeps its rarity.
+4. The pity meter, Comet Index and Research unlocks are **per player**.
+5. The shared spawn rate and lobby size stay the same, so the crater doesn't flood.
+
+Side effect: players can no longer spot the best comet from a distance. Shower meteors (and the impact core) are still the "lucky" ones to run for. The economy sim assumes this.
+
 ### Research Lab (a room inside the observatory, decided by mikey on 2026-12-05)
 
 - A room inside the observatory, built as a mid-run step. It fits one of the ground-floor wings. Its equipment fills in as research tiers are bought.
@@ -143,6 +155,38 @@ Each rebirth pays **Star Cores**: 3 + the rebirth number, so 4, 5, 6 and so on. 
 - R5: Singularity.
 - Each one is shown on the Rebirth confirm dialog.
 
+## Economy sim results (2026-12-05, report only, nothing applied)
+
+The sim is `tools/economy_sim.py`, using today's 76 stages from Studio (`tools/stages_current.json`). The full output is in `tools/sim_report.txt`. It is a median of 40 runs, one player buying the build order in sequence, with rarity rolled on pickup.
+
+| Scenario | Run to Rebirth | Waits > 5 min | Longest waits |
+|---|---|---|---|
+| Today, solo | 79 min | 2 | Pad12 14 min, Pad11 6 min |
+| Today, 7 players | 118 min | 4 | Pad12 22 min, B11 7 min, Rebirth 7 min |
+| Today's prices + comet top-up | 82 min | 2 | Pad12 17 min, Pad11 7 min |
+| **Proposed prices + top-up, 7 players** | **56 min** | 1 (Rebirth, 5.4 min) | Refinery10 2.5 min, Pad12 2.2 min |
+| Proposed + top-up, solo | 55 min | 1 (Rebirth, 6.7 min) | |
+| Proposed, no top-up, 7 players | 78 min | 1 (Rebirth, 8.8 min) | 10 waits over 2 min |
+
+Proposed price changes. Only 20 steps change, all cheaper except Rebirth; the other 56 stay as they are:
+
+| Step | Now | Proposed |
+|---|---|---|
+| B2 / B3 / B4 | 650 / 1,500 / 2,500 | 580 / 850 / 1,200 |
+| B5 / B6 / B7 | 6,000 / 12,000 / 25,000 | 2,400 / 3,800 / 5,800 |
+| B8 / B9 / B10 / B11 | 35K / 50K / 80K / 150K | 8.9K / 14K / 20K / 27.2K |
+| Uplink 1 / 2 / 3 | 2,500 / 10,000 / 40,000 | 2,000 / 7,100 / 26,600 |
+| Vault 5 | 45,697 | 38,100 |
+| Pad10 / Pad11 / Pad12 | 182K / 547K / 1.64M | 110K / 142K / 159K |
+| Refinery 9 / 10 | 153.6K / 307.2K | 120.4K / 183.2K |
+| Rebirth (first) | 500K | 507K (≈ 5 min of end-game income) |
+
+What it says:
+- The building steps (B5–B11) and Pad10–12 are the walls, and the comet top-up is worth about 30% of run time on its own.
+- With both changes, run 1 lands in the 45–60 min target, and only the final Rebirth goal goes slightly over 5 min. That one is on purpose.
+
+Limits: no stealing or bonking, no offline earnings, perfect buying, and the trip time is a rough estimate (160 studs each way). Check against the timed playtest.
+
 ## Build order (Phase 4)
 
 1. Economy sim and cost table, then re-price pads, upgrades, build steps and rebirth.
@@ -155,6 +199,6 @@ Each rebirth pays **Star Cores**: 3 + the rebirth number, so 4, 5, 6 and so on. 
 ## Questions for mikey
 
 - ~~Rebirth currency name~~ Decided: **Star Cores**.
-- Are the rarity names OK, especially Celestial, Nebula, Quasar, Supernova, Void and Singularity?
+- ~~Rarity names~~ Approved: Celestial, Nebula, Quasar, Supernova, Void, Singularity.
 - ~~Research room name~~ Decided: **Research Lab**, a room inside the observatory.
 - ~~+25% per rebirth~~ Decided: dropped. The income bonus is the Core Engine perk.

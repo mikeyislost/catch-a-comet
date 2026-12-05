@@ -1,0 +1,99 @@
+
+== CURRENT PRICES, Solo, today: bought 76/76 in  79.2 min
+   longest waits: Pad12 14.4 min, Pad11 6.1 min, B11 4.1 min, Rebirth 3.8 min, B10 3.4 min
+   waits > 5 min: 2, > 2 min: 12
+
+== CURRENT PRICES, 7 players, today: bought 76/76 in 118.3 min
+   longest waits: Pad12 21.7 min, B11 7.3 min, Rebirth 7.0 min, Pad11 6.3 min, Refinery10 4.5 min
+   waits > 5 min: 4, > 2 min: 18
+
+== CURRENT PRICES, 7 players + comet top-up (Phase 4): bought 76/76 in  82.0 min
+   longest waits: Pad12 17.0 min, Pad11 6.9 min, B11 3.9 min, B10 3.2 min, Rebirth 3.0 min
+   waits > 5 min: 2, > 2 min: 11
+
+== PROPOSED PRICES, 7 players + top-up: bought 76/76 in  56.0 min, waits > 5 min: 1, > 2 min: 3
+   longest waits: Rebirth 5.4 min, Refinery10 2.5 min, Pad12 2.2 min
+
+== PROPOSED PRICES, Solo + top-up: bought 76/76 in  55.2 min, waits > 5 min: 1, > 2 min: 2
+   longest waits: Rebirth 6.7 min, Refinery10 2.5 min, Pad12 2.0 min
+
+== PROPOSED PRICES, 7 players, no top-up: bought 76/76 in  77.6 min, waits > 5 min: 1, > 2 min: 10
+   longest waits: Rebirth 8.8 min, Refinery10 2.7 min, Pad12 2.7 min
+
+step, current -> proposed
+B1                 250 ->       250
+Pad2               100 ->       100
+Speed1             100 ->       100
+B2                 650 ->       580   *
+Telescope1         400 ->       400
+Refinery1          600 ->       600
+Pad3               200 ->       200
+Speed2             220 ->       220
+Tractor1           500 ->       500
+B3               1,500 ->       850   *
+Vault1           1,000 ->     1,000
+Shield1            800 ->       800
+Alarm1             700 ->       700
+Telescope2         760 ->       760
+B4               2,500 ->     1,200   *
+Pad4               250 ->       250
+Speed3             484 ->       484
+Refinery2        1,200 ->     1,200
+Uplink1          2,500 ->     2,000   *
+B5               6,000 ->     2,400   *
+Vault2           2,600 ->     2,600
+Shield2          2,000 ->     2,000
+Telescope3       1,444 ->     1,444
+Tractor2         1,200 ->     1,200
+B6              12,000 ->     3,800   *
+Pad5               750 ->       750
+Speed4           1,064 ->     1,064
+Refinery3        2,400 ->     2,400
+Alarm2           1,750 ->     1,750
+B7              25,000 ->     5,800   *
+Vault3           6,760 ->     6,760
+Uplink2         10,000 ->     7,100   *
+Telescope4       2,743 ->     2,743
+Shield3          5,000 ->     5,000
+B8              35,000 ->     8,900   *
+Pad6             2,250 ->     2,250
+Speed5           2,342 ->     2,342
+Refinery4        4,800 ->     4,800
+Tractor3         2,880 ->     2,880
+B9              50,000 ->    14,000   *
+Telescope5       5,212 ->     5,212
+Alarm3           4,375 ->     4,375
+Shield4         12,500 ->    12,500
+Vault4          17,576 ->    17,576
+B10             80,000 ->    20,000   *
+Pad7             6,750 ->     6,750
+Speed6           5,153 ->     5,153
+Refinery5        9,600 ->     9,600
+Uplink3         40,000 ->    26,600   *
+B11            150,000 ->    27,200   *
+Telescope6       9,904 ->     9,904
+Tractor4         6,911 ->     6,911
+Alarm4          10,937 ->    10,937
+Vault5          45,697 ->    38,100   *
+Speed7          11,337 ->    11,337
+Refinery6       19,200 ->    19,200
+Shield5         31,250 ->    31,250
+Pad8            20,250 ->    20,250
+Telescope7      18,818 ->    18,818
+Alarm5          27,343 ->    27,343
+Speed8          24,943 ->    24,943
+Refinery7       38,400 ->    38,400
+Tractor5        16,588 ->    16,588
+Telescope8      35,754 ->    35,754
+Pad9            60,750 ->    60,750
+Speed9          54,875 ->    54,875
+Refinery8       76,800 ->    76,800
+Telescope9      67,934 ->    67,934
+Pad10          182,250 ->   109,600   *
+Speed10        120,726 ->   120,726
+Refinery9      153,600 ->   120,400   *
+Pad11          546,750 ->   142,100   *
+Pad12        1,640,250 ->   159,100   *
+Telescope10    129,075 ->   129,075
+Refinery10     307,200 ->   183,200   *
+Rebirth        500,000 ->   507,000   *
