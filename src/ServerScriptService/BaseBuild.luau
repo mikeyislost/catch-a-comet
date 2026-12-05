@@ -101,8 +101,8 @@ BaseBuild.Spots = {
 	B11 = Vector3.new(8, G, 26),
 	Lab = Vector3.new(-16, G, 18), -- in the hall, in front of the NW door to the Research Lab
 	Rebirth = Vector3.new(30, FLOOR, -77),
-	Forge = Vector3.new(-24, FLOOR, -76), -- beside the Star Forge, front left of the lot
-	F = Vector3.new(-52, FLOOR, -76), -- Forge levels: the other side of the forge
+	Forge = Vector3.new(-50, G, -4), -- west (Vault) wing, beside the Star Forge's path from the door
+	F = Vector3.new(-50, G, -4), -- Forge levels are bought in the Upgrades tab only, never on the floor
 }
 for i, p in BaseBuild.PadPositions do
 	BaseBuild.Spots["P" .. i] = Vector3.new(p.X, G, p.Z) -- a pad's button sits where the pad will appear
@@ -982,22 +982,24 @@ pad(11)
 pad(12)
 telescope(10)
 refinery(10)
--- Star Forge (Rebirth 5 wing, placeholder greybox): fuse 3 comets of one rarity into a
+-- Star Forge (Rebirth 5 wing, placeholder greybox, inside the Vault wing): fuse 3 comets of one rarity into a
 -- Forged Star. Price: about 4 minutes of Rebirth 5 income (Progression v3 price rule)
 build("Forge", "Star Forge", 200000000, function()
-	local x, z = -38, -80
+	-- against the west wing's outer wall, between the vault cell rows; the glowing core faces
+	-- the wing's doorway (+X)
+	local x, z = -61, 1
 	return {
-		Box("ForgeBase", x - 7, x + 7, z - 5, z + 5, FLOOR, FLOOR + 1, { Color = "Steel", Collide = true }),
-		Box("ForgeBody", x - 5, x + 5, z - 4, z + 3, FLOOR + 1, FLOOR + 8, { Color = "Dark", Collide = true }),
-		P("ForgeCore", Vector3.new(5, 4, 0.4), x, FLOOR + 4, z + 3.2, { Color = RGB(255, 140, 40), Material = Enum.Material.Neon }),
-		Box("ForgeChimney", x + 1.5, x + 4, z - 3, z - 0.5, FLOOR + 8, FLOOR + 14, { Color = "Steel" }),
+		Box("ForgeBase", x - 5, x + 5, z - 7, z + 7, G, G + 1, { Color = "Steel", Collide = true }),
+		Box("ForgeBody", x - 4, x + 3, z - 5, z + 5, G + 1, G + 8, { Color = "Dark", Collide = true }),
+		P("ForgeCore", Vector3.new(0.4, 4, 5), x + 3.2, G + 4, z, { Color = RGB(255, 140, 40), Material = Enum.Material.Neon }),
+		Box("ForgeChimney", x - 3, x - 0.5, z - 1, z + 1.5, G + 8, G + 14, { Color = "Steel" }),
 	}
 end)
 -- Forge levels (effects in Config.StarForge.Levels): a glowing band climbs the chimney
 for lv = 1, 10 do
 	level("Forge", "Forge", lv, "F", function()
-		local y = FLOOR + 8 + lv * 0.55
-		return { Box("ForgeBand", -36.6, -33.9, -83.1, -80.4, y - 0.2, y, { Color = RGB(255, 140, 40), Material = Enum.Material.Neon }) }
+		local y = G + 8 + lv * 0.55
+		return { Box("ForgeBand", -64.1, -61.4, -0.1, 2.6, y - 0.2, y, { Color = RGB(255, 140, 40), Material = Enum.Material.Neon }) }
 	end)
 end
 table.insert(Stages, { Id = "Rebirth", Name = "Rebirth", Spot = "Rebirth", Kind = "Rebirth", Prereq = lastBuild, Build = function()
