@@ -31,8 +31,7 @@ Config.BaseTiers = 6               -- tiers unlocked from the start (Common..Cos
 Config.PityCatches = 15            -- guarantee the window's 4th tier (Epic at the start) within this many grabs
 
 -- Audio (Settings menu). Volumes are 0-1 multipliers on top of each sound's own level; the
--- defaults are deliberately quiet. Music: asset ids played in order on a loop; empty = no music
--- yet (mikey wants an NCS track; add its id here once it's uploaded).
+-- defaults are deliberately quiet. Music: the playlist below, played in order on a loop.
 Config.Audio = {
 	DefaultMasterVolume = 1, -- Main Volume, on top of the other two
 	DefaultGameVolume = 0.5,
@@ -40,7 +39,41 @@ Config.Audio = {
 	MusicLevel = 0.5, -- music's own level before the player's Music Volume
 	-- the music player's playlist, in order: { Id = "rbxassetid://...", Name = "Song", Artist = "Artist",
 	-- Icon = "rbxassetid://..." (cover image, optional) }. Empty = the player shows "No music yet".
-	Music = {},
+	Music = {
+		-- NCS tracks Roblox approved (2026-12-05); the full upload list with moderation states is
+		-- CatchAComet_Art/Exports/Music/ledger.tsv
+		{ Id = "rbxassetid://71280536748266", Name = "Ark", Artist = "Star Party", Icon = "rbxassetid://90218049966384" },
+		{ Id = "rbxassetid://103349714913873", Name = "Arrow", Artist = "Jim Yosef", Icon = "rbxassetid://129145596281906" },
+		{ Id = "rbxassetid://93113708009901", Name = "Be Together", Artist = "Zaza", Icon = "rbxassetid://98266848358771" },
+		{ Id = "rbxassetid://75066272684962", Name = "Candyland", Artist = "Tobu", Icon = "rbxassetid://93605612458116" },
+		{ Id = "rbxassetid://113444476275556", Name = "Drop It", Artist = "Aero Chord", Icon = "rbxassetid://94067248260629" },
+		{ Id = "rbxassetid://118152157239756", Name = "Eclipse", Artist = "Jim Yosef", Icon = "rbxassetid://90380265750120" },
+		{ Id = "rbxassetid://99068200167235", Name = "Energy", Artist = "Elektronomia", Icon = "rbxassetid://116844493359608" },
+		{ Id = "rbxassetid://71286053398008", Name = "Entropy", Artist = "Distrion", Icon = "rbxassetid://82509588293660" },
+		{ Id = "rbxassetid://139019292331925", Name = "Fall To Light", Artist = "Laszlo", Icon = "rbxassetid://91531364895694" },
+		{ Id = "rbxassetid://87816159849113", Name = "Flares", Artist = "NIVIRO", Icon = "rbxassetid://116917865444556" },
+		{ Id = "rbxassetid://117024707857187", Name = "Flashback", Artist = "Elektronomia", Icon = "rbxassetid://105119541853984" },
+		{ Id = "rbxassetid://79789417558616", Name = "Hello", Artist = "OMFG", Icon = "rbxassetid://136281050078627" },
+		{ Id = "rbxassetid://114476974533004", Name = "Hope (Original Mix)", Artist = "Tobu", Icon = "rbxassetid://115784360220245" },
+		{ Id = "rbxassetid://109661043829935", Name = "Infectious (Original Mix)", Artist = "Tobu", Icon = "rbxassetid://81371820372012" },
+		{ Id = "rbxassetid://133544063956666", Name = "Invisible", Artist = "Zeus X Crona", Icon = "rbxassetid://77894729672724" },
+		{ Id = "rbxassetid://83779867366872", Name = "Jumbo", Artist = "Alex Skrindo", Icon = "rbxassetid://104695279192123" },
+		{ Id = "rbxassetid://106760482961098", Name = "Let's Go!", Artist = "Lensko", Icon = "rbxassetid://104441842320299" },
+		{ Id = "rbxassetid://77955549712791", Name = "Limitless", Artist = "Elektronomia", Icon = "rbxassetid://135270533842622" },
+		{ Id = "rbxassetid://133623785434169", Name = "Lost", Artist = "Lost Sky", Icon = "rbxassetid://81821199148289" },
+		{ Id = "rbxassetid://78688302990636", Name = "Nekozilla", Artist = "Different Heaven", Icon = "rbxassetid://92860903890034" },
+		{ Id = "rbxassetid://103972132455684", Name = "Nevada", Artist = "Vicetone" },
+		{ Id = "rbxassetid://89778608884561", Name = "Passion", Artist = "Jim Yosef", Icon = "rbxassetid://135056589453775" },
+		{ Id = "rbxassetid://86551053862414", Name = "Popsicle", Artist = "LFZ", Icon = "rbxassetid://125129875181580" },
+		{ Id = "rbxassetid://80287362299385", Name = "Puzzle", Artist = "RetroVision", Icon = "rbxassetid://124630637533246" },
+		{ Id = "rbxassetid://87328134281284", Name = "Reflections", Artist = "Kasger", Icon = "rbxassetid://74956076116840" },
+		{ Id = "rbxassetid://72150788374118", Name = "Rubik", Artist = "Distrion", Icon = "rbxassetid://101954401680332" },
+		{ Id = "rbxassetid://131233053261498", Name = "Sky High pt.II", Artist = "Elektronomia", Icon = "rbxassetid://121971751039824" },
+		{ Id = "rbxassetid://132833974326028", Name = "Sparks", Artist = "Elektronomia", Icon = "rbxassetid://103818016896164" },
+		{ Id = "rbxassetid://118722488019445", Name = "Speed", Artist = "Jim Yosef", Icon = "rbxassetid://77467449975382" },
+		{ Id = "rbxassetid://94165826817477", Name = "Time Lapse", Artist = "TheFatRat", Icon = "rbxassetid://120207319596799" },
+		{ Id = "rbxassetid://84964400143788", Name = "Vitality", Artist = "Elektronomia", Icon = "rbxassetid://128052647183548" },
+	},
 }
 
 Config.DropInterval = 12          -- seconds between single comet drops (GUESS, tuned for 10 players)
