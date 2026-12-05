@@ -372,15 +372,17 @@ playTrack(1)
 -- Top-center: shower countdown + toasts
 -------------------------------------------------------------------------------
 
-local showerLabel = label(screen, "", UDim2.fromOffset(320, 30), UDim2.new(0.5, -160, 0, 12), COLORS.Gold)
+-- the shower countdown sits up in the top bar's empty middle (mikey, 2026-12-05: the HUD got
+-- cluttered over the comets), so the toasts get the space under it
+local showerLabel = label(cornerGui, "", UDim2.fromOffset(320, 30), UDim2.new(0.5, -160, 0, 14), COLORS.Gold)
 
 local toastHolder = Instance.new("Frame")
 toastHolder.BackgroundTransparency = 1
-toastHolder.Size = UDim2.fromOffset(460, 200)
-toastHolder.Position = UDim2.new(0.5, -230, 0, 48)
+toastHolder.Size = UDim2.fromOffset(380, 120)
+toastHolder.Position = UDim2.new(0.5, -190, 0, 8)
 toastHolder.Parent = screen
 local toastLayout = Instance.new("UIListLayout")
-toastLayout.Padding = UDim.new(0, 6)
+toastLayout.Padding = UDim.new(0, 4)
 toastLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 toastLayout.SortOrder = Enum.SortOrder.LayoutOrder
 toastLayout.Parent = toastHolder
@@ -398,7 +400,7 @@ local function toast(text: string, kind: string?)
 	end
 	local frame = Instance.new("TextLabel")
 	frame.LayoutOrder = toastOrder
-	frame.Size = UDim2.fromOffset(440, kind == "Big" and 44 or 34)
+	frame.Size = UDim2.fromOffset(360, kind == "Big" and 30 or 24) -- small, so comets stay visible
 	frame.BackgroundColor3 = color
 	frame.BackgroundTransparency = 0.1
 	frame.Font = Enum.Font.GothamBold
@@ -411,18 +413,18 @@ local function toast(text: string, kind: string?)
 	local pad = Instance.new("UIPadding")
 	pad.PaddingLeft = UDim.new(0, 10)
 	pad.PaddingRight = UDim.new(0, 10)
-	pad.PaddingTop = UDim.new(0, 4)
-	pad.PaddingBottom = UDim.new(0, 4)
+	pad.PaddingTop = UDim.new(0, 3)
+	pad.PaddingBottom = UDim.new(0, 3)
 	pad.Parent = frame
 
-	-- Keep at most 4 toasts on screen
+	-- Keep at most 3 toasts on screen
 	local children = {}
 	for _, c in toastHolder:GetChildren() do
 		if c:IsA("TextLabel") then
 			table.insert(children, c)
 		end
 	end
-	if #children > 4 then
+	if #children > 3 then
 		table.sort(children, function(a, b)
 			return a.LayoutOrder < b.LayoutOrder
 		end)
@@ -769,11 +771,11 @@ local function applyLayout()
 	scaleOf(musicPanel).Scale = k
 
 	showerLabel.AnchorPoint = Vector2.new(0.5, 0)
-	showerLabel.Position = UDim2.new(0.5, 0, 0, compact and 6 or 12)
+	showerLabel.Position = UDim2.new(0.5, 0, 0, compact and 4 or 14) -- in the top bar
 	scaleOf(showerLabel).Scale = k
 
 	toastHolder.AnchorPoint = Vector2.new(0.5, 0)
-	toastHolder.Position = UDim2.new(0.5, 0, 0, compact and 30 or 48)
+	toastHolder.Position = UDim2.new(0.5, 0, 0, compact and 4 or 8)
 	scaleOf(toastHolder).Scale = k
 
 	-- Bottom buttons: above the tool hotbar on desktop, near the bottom edge on phones
