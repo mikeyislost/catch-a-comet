@@ -480,7 +480,7 @@ local function stairCore()
 end
 
 -- Corridor from a diagonal rotunda door (NW to the Lab, NE to the Control Room) to the side
--- room's wall at x = wallX. No roof: the Planetarium bridge runs over the NW one.
+-- room's wall at x = wallX, roofed below the Planetarium bridge (which runs over the NW one).
 local function sideCorridor(dir: string, wallX: number)
 	local n = DIRS[dir]
 	local right = Vector3.yAxis:Cross(n)
@@ -494,11 +494,30 @@ local function sideCorridor(dir: string, wallX: number)
 		end
 		return b
 	end
-	local e1 = sideWall(DOOR_W / 2 + 0.5)
-	local e2 = sideWall(-(DOOR_W / 2 + 0.5))
+	local half = DOOR_W / 2 + 0.5
+	local e1 = sideWall(half)
+	local e2 = sideWall(-half)
 	-- close the gap between the shorter wall's end and the room's front corner
 	local low = math.min(e1.Z, e2.Z)
 	table.insert(list, Box("CorridorWall", wallX - 0.5, wallX + 0.5, low - 0.5, 28.1, G, G + 18, { Color = "Plaster" }))
+	-- Roof (top G + 19, under the Planetarium bridge): a slab up to where the shorter wall meets
+	-- the room, then a flat triangle over the rest, so nothing pokes into the room
+	local t1, t2 = (e1 - start):Dot(n), (e2 - start):Dot(n)
+	local tShort, side = math.min(t1, t2), t1 > t2 and 1 or -1
+	local mid = start + n * (tShort / 2)
+	local roofOpts = function()
+		return { Color = "Steel", Material = Enum.Material.Metal, Collide = true }
+	end
+	table.insert(list, PC("CorridorRoof", Vector3.new(DOOR_W + 2, 1, tShort), CFrame.lookAt(Vector3.new(mid.X, G + 18.5, mid.Z), Vector3.new(mid.X + n.X, G + 18.5, mid.Z + n.Z)), roofOpts()))
+	-- right angle on the long wall at tShort; legs (length 2*half at 45 degrees) along n and across
+	local corner = start + n * tShort + right * side * half
+	local L = 2 * half
+	local dirU = side == 1 and n or right
+	local dirV = Vector3.yAxis:Cross(dirU)
+	local opts = roofOpts()
+	opts.Class = "WedgePart"
+	local centre = Vector3.new(corner.X, G + 18.5, corner.Z) + dirU * (L / 2) - dirV * (L / 2)
+	table.insert(list, PC("CorridorRoof", Vector3.new(1, L, L), CFrame.fromMatrix(centre, Vector3.yAxis, dirU, dirV), opts))
 	return list
 end
 
