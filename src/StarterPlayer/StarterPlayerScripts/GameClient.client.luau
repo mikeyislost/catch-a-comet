@@ -686,9 +686,9 @@ local function applyLayout()
 
 	scaleOf(currencyPanel).Scale = k
 
-	-- music player: top right; on desktop it sits left of Roblox's player list (leaderboard),
-	-- on phones the player list starts closed, so it goes to the corner
-	musicPanel.Position = UDim2.new(1, compact and -8 or -236, 0, compact and 8 or 12)
+	-- music player: in the top-right corner, with a margin that grows with the screen (8-16 px)
+	local margin = math.round(math.clamp(vp.X * 0.01, 8, 16))
+	musicPanel.Position = UDim2.new(1, -margin, 0, margin)
 	scaleOf(musicPanel).Scale = k
 
 	showerLabel.AnchorPoint = Vector2.new(0.5, 0)
