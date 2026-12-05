@@ -513,6 +513,8 @@ local function refreshUpgrades()
 	for _, def in Config.Upgrades do
 		local lv = player:GetAttribute("Up_" .. def.Key) or 0
 		local row = upgradeRows[def.Key]
+		-- wing upgrades (Star Forge) stay hidden until their rebirth
+		row.Title.Parent.Visible = (player:GetAttribute("Rebirths") or 0) >= (def.MinRebirths or 0)
 		row.Title.Text = ("%s  Lv %d/%d"):format(def.Name, lv, def.Max)
 		setPrice(row.Button, lv < def.Max and Config.UpgradeCost(def, lv) or nil, money)
 	end

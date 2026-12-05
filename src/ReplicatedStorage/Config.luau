@@ -97,6 +97,8 @@ Config.Upgrades = {
 	{ Key = "Alarm", Name = "Alarm Turret", Max = 5, Base = 700, Growth = 2.5, Desc = "Intruders on your base move 8% slower per level, and you get warned" },
 	{ Key = "Vault", Name = "Stardust Vault", Max = 5, Base = 1000, Growth = 2.6, Costs = { [5] = 38100 }, Desc = "+4h offline cap and +5% offline earnings per level" },
 	{ Key = "Uplink", Name = "Satellite Uplink", Max = 3, Base = 2500, Growth = 4, Costs = { 2000, 7100, 26600 }, Desc = "Pings lucky meteors (core and shower) and adds luck to every meteor you grab" },
+	-- Rebirth 5 wing (levels in Config.StarForge.Levels). Price GUESS: ~2 min of Rebirth 5 income, rising
+	{ Key = "Forge", Name = "Star Forge", Max = 10, Base = 100000000, Growth = 1.15, MinRebirths = 5, Desc = "Faster burns, more double tier-ups and boosters" },
 }
 
 function Config.GetUpgrade(key: string)
@@ -312,7 +314,54 @@ Config.MissesBeforeShop = 3
 
 -- Helpers ---------------------------------------------------------------------
 
+-- Star Forge (Rebirth 5 wing). Every number the forge uses lives here; the server code only
+-- reads this table. Inputs comets of one rarity burn into a "Forged <next rarity>" that earns
+-- like that rarity x Multiplier. Forged Stars can't be forged again. All values are GUESSES.
+Config.StarForge = {
+	Name = "Star Forge",
+	MinRebirths = 5,
+	Inputs = 3,
+	Multiplier = 1.5,
+	-- per Forge level (0 = just built): burn seconds, chance the star jumps two rarities
+	-- instead of one, chance of a random booster on each finished fuse
+	Levels = {
+		[0] = { Burn = 90, Double = 0.00, Booster = 0.00 },
+		[1] = { Burn = 85, Double = 0.02, Booster = 0.04 },
+		[2] = { Burn = 80, Double = 0.04, Booster = 0.08 },
+		[3] = { Burn = 75, Double = 0.06, Booster = 0.12 },
+		[4] = { Burn = 70, Double = 0.08, Booster = 0.16 },
+		[5] = { Burn = 65, Double = 0.10, Booster = 0.20 },
+		[6] = { Burn = 60, Double = 0.12, Booster = 0.24 },
+		[7] = { Burn = 55, Double = 0.14, Booster = 0.28 },
+		[8] = { Burn = 50, Double = 0.16, Booster = 0.32 },
+		[9] = { Burn = 45, Double = 0.18, Booster = 0.36 },
+		[10] = { Burn = 40, Double = 0.20, Booster = 0.40 },
+	},
+	-- One is picked by Weight when a booster rolls. Kind: Income (x Mult for Seconds),
+	-- Speed (+Amount walk speed for Seconds), Comet (a free comet of the fused rarity)
+	Boosters = {
+		{ Key = "Income2x", Name = "x2 income for 2 minutes", Kind = "Income", Mult = 2, Seconds = 120, Weight = 45 },
+		{ Key = "FreeComet", Name = "a free comet", Kind = "Comet", Weight = 35 },
+		{ Key = "Speed10", Name = "+10 speed for 2 minutes", Kind = "Speed", Amount = 10, Seconds = 120, Weight = 20 },
+	},
+}
+local FORGED_PREFIX = "Forged "
+local forgedCache = {}
+
+function Config.IsForged(name: string): boolean
+	return string.sub(name, 1, #FORGED_PREFIX) == FORGED_PREFIX
+end
+
 function Config.GetRarity(name: string)
+	if Config.IsForged(name) then
+		local cached = forgedCache[name]
+		if not cached then
+			local base = Config.GetRarity(string.sub(name, #FORGED_PREFIX + 1))
+			cached = { Name = name, Rate = base.Rate * Config.StarForge.Multiplier, Color = base.Color, Forged = true }
+			forgedCache[name] = cached
+		end
+		return cached
+	end
 	for _, r in Config.Rarities do
 		if r.Name == name then
 			return r
@@ -328,6 +377,9 @@ function Config.UnlockedTiers(rebirths: number?, researchTiers: number?): number
 end
 
 function Config.RarityIndex(name: string): number
+	if Config.IsForged(name) then
+		name = string.sub(name, #FORGED_PREFIX + 1)
+	end
 	for i, r in Config.Rarities do
 		if r.Name == name then
 			return i
