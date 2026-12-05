@@ -5,6 +5,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MarketplaceService = game:GetService("MarketplaceService")
+local HttpService = game:GetService("HttpService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
@@ -236,6 +237,13 @@ local function refreshAttributes(player: Player)
 	local plot = playerPlot[player]
 
 	player:SetAttribute("Rate", incomeRate(data))
+	local bounties = {}
+	for _, b in data.Bounties or {} do
+		local def = Config.GetBounty(b.Kind)
+		table.insert(bounties, { Text = def and def.Text:format(b.Goal) or b.Kind, Progress = b.Progress, Goal = b.Goal })
+	end
+	player:SetAttribute("Bounties", HttpService:JSONEncode(bounties))
+	player:SetAttribute("DailyStreak", data.DailyStreak or 0)
 	player:SetAttribute("Pity", data.Pity or 0)
 	player:SetAttribute("UnlockedTiers", unlockedTiers(data))
 	player:SetAttribute("PityCatches", pityCatches(data))
@@ -365,6 +373,87 @@ local function addStardust(player: Player, amount: number)
 		return
 	end
 	earn(profile.Data, amount)
+	refreshAttributes(player)
+end
+
+-------------------------------------------------------------------------------
+-- Bounties and the daily reward (Config.Bounties, Config.Daily)
+-------------------------------------------------------------------------------
+
+local function bountyAllowed(def): boolean
+	return #Players:GetPlayers() >= (def.MinPlayers or 1)
+end
+
+-- Drops bounties that no longer exist or need more players than are here, then tops up to
+-- Config.BountySlots with kinds the player doesn't have yet.
+local function fillBounties(data)
+	local list = {}
+	local have = {}
+	for _, b in data.Bounties or {} do
+		local def = Config.GetBounty(b.Kind)
+		if def and bountyAllowed(def) and not have[b.Kind] then
+			table.insert(list, b)
+			have[b.Kind] = true
+		end
+	end
+	while #list < Config.BountySlots do
+		local pool = {}
+		for _, def in Config.Bounties do
+			if not have[def.Kind] and bountyAllowed(def) then
+				table.insert(pool, def)
+			end
+		end
+		if #pool == 0 then
+			break
+		end
+		local def = pool[math.random(#pool)]
+		table.insert(list, { Kind = def.Kind, Goal = def.Goals[math.random(#def.Goals)], Progress = 0 })
+		have[def.Kind] = true
+	end
+	data.Bounties = list
+end
+
+local function bountyProgress(player: Player, kind: string)
+	local profile = PlayerData.Get(player)
+	if not profile then
+		return
+	end
+	local data = profile.Data
+	for i, b in data.Bounties or {} do
+		if b.Kind == kind then
+			b.Progress += 1
+			if b.Progress >= b.Goal then
+				local def = Config.GetBounty(kind)
+				local pay = math.max(Config.BountyMinStardust, math.floor(incomeRate(data) * def.Seconds * b.Goal))
+				earn(data, pay)
+				data.ResearchPoints = (data.ResearchPoints or 0) + def.RP
+				table.remove(data.Bounties, i)
+				fillBounties(data)
+				Notify:FireClient(player, ("Bounty done: %s! +%s Stardust, +%d RP"):format(def.Text:format(b.Goal), Config.FormatNumber(pay), def.RP), "Good")
+				Fx:FireClient(player, "Upgrade")
+			end
+			break
+		end
+	end
+	refreshAttributes(player)
+end
+
+local function claimDaily(player: Player, data)
+	local today = math.floor(os.time() / 86400)
+	if (data.DailyDay or 0) >= today then
+		return
+	end
+	local streak = (data.DailyDay == today - 1) and (data.DailyStreak or 0) % #Config.Daily.Seconds + 1 or 1
+	data.DailyDay = today
+	data.DailyStreak = streak
+	local pay = math.max(Config.Daily.DailyMinStardust, math.floor(incomeRate(data) * Config.Daily.Seconds[streak]))
+	earn(data, pay)
+	local extra = ""
+	if streak == #Config.Daily.Seconds then
+		data.StarCores = (data.StarCores or 0) + Config.Daily.Day7Cores
+		extra = (" and %d Star Core"):format(Config.Daily.Day7Cores)
+	end
+	Notify:FireClient(player, ("Daily reward, day %d of %d: +%s Stardust%s! Come back tomorrow for more."):format(streak, #Config.Daily.Seconds, Config.FormatNumber(pay), extra), "Good")
 	refreshAttributes(player)
 end
 
@@ -794,6 +883,7 @@ function pickUp(player: Player, comet: Part)
 				idx += 1
 			end
 			retintComet(comet, rarityName)
+			bountyProgress(player, "Catch")
 			Fx:FireClient(player, "Pickup", comet.Position, comet.Color)
 			if bumped then
 				Notify:FireClient(player, ("Telescope boost! It's a %s comet!"):format(string.upper(rarityName)), "Good")
@@ -1012,6 +1102,10 @@ local function deposit(player: Player)
 	comet:Destroy()
 
 	local message = storeComet(player, rarityName) .. ringOnDeposit(player)
+	bountyProgress(player, "Deliver")
+	if Config.RarityIndex(rarityName) >= 3 then
+		bountyProgress(player, "Rare")
+	end
 	renderPlot(player)
 	applySpeed(player)
 	refreshAttributes(player)
@@ -1197,6 +1291,7 @@ local function trySteal(thief: Player, owner: Player, padIndex: number, expected
 	Notify:FireClient(owner, ("%s stole your %s comet! Bonk them before they get home!"):format(thief.DisplayName, expected), "Bad")
 	Fx:FireClient(owner, "Alarm")
 	Notify:FireClient(thief, "Run! Get it home before they bonk you!", "Good")
+	bountyProgress(thief, "Steal")
 end
 
 function renderPlot(player: Player)
@@ -1846,6 +1941,7 @@ local function onBonk(player: Player)
 		dropComet(best)
 		Notify:FireClient(best, ("%s bonked you and you dropped your comet!"):format(player.DisplayName), "Bad")
 		Notify:FireClient(player, "BONK! They dropped it. Grab it!", "Good")
+		bountyProgress(player, "Bonk")
 	end
 end
 
@@ -2156,6 +2252,7 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 		if data.PendingOffline > 0 then
 			OfflinePopup:FireClient(player, data.PendingOffline)
 		end
+		claimDaily(player, data)
 	elseif action == "CollectOffline" then
 		if data.PendingOffline > 0 then
 			local amount = data.PendingOffline
@@ -2706,6 +2803,16 @@ local function onPlayerAdded(player: Player)
 	rebirthsStat.Parent = leaderstats
 	leaderstats.Parent = player
 
+	-- Bounties: the PvP ones roll for everyone once there's someone to play against
+	fillBounties(data)
+	for _, other in Players:GetPlayers() do
+		local otherProfile = other ~= player and PlayerData.Get(other)
+		if otherProfile then
+			fillBounties(otherProfile.Data)
+			refreshAttributes(other)
+		end
+	end
+
 	local plot = assignPlot(player)
 	if not plot then
 		warn("[GameServer] No free plot for", player.Name, "- raise Config.PlotCount or set the server size to", Config.PlotCount)
@@ -2737,6 +2844,17 @@ local function onPlayerRemoving(player: Player)
 	ringChain[player] = nil
 
 	PlayerData.Release(player)
+	-- the last other player left: PvP bounties swap for ones that can be done alone (after a
+	-- moment, once the leaver is out of the player list)
+	task.delay(1, function()
+		for _, other in Players:GetPlayers() do
+			local profile = PlayerData.Get(other)
+			if profile then
+				fillBounties(profile.Data)
+				refreshAttributes(other)
+			end
+		end
+	end)
 end
 
 Players.PlayerAdded:Connect(onPlayerAdded)

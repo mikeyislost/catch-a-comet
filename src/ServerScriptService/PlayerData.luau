@@ -43,6 +43,9 @@ local function defaultData()
 		ResearchTiers = 0,      -- Research Lab tiers done; each unlocks the next rarity (Phase 4)
 		Research = {},          -- [researchKey] = true (Config.Research); kept through Rebirth
 		ResearchPoints = 0,     -- RP, earned per comet stored (its rarity number)
+		Bounties = {},          -- { { Kind, Goal, Progress } } (Config.Bounties)
+		DailyDay = 0,           -- UTC day number of the last daily reward
+		DailyStreak = 0,        -- 1-7
 		LastOnline = 0,
 		PendingOffline = 0,
 		StarterPackBought = false,

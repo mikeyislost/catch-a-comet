@@ -205,6 +205,63 @@ rateLabel.TextXAlignment = Enum.TextXAlignment.Left
 local plusButton = button(currencyPanel, "+", UDim2.fromOffset(54, 54), UDim2.new(1, -62, 0, 8), COLORS.Good)
 
 -------------------------------------------------------------------------------
+-- Under it: the 3 bounties with progress bars, and the daily streak (server sends both)
+-------------------------------------------------------------------------------
+
+local bountyPanel = Instance.new("Frame")
+bountyPanel.Name = "Bounties"
+bountyPanel.Size = UDim2.fromOffset(250, 116)
+bountyPanel.BackgroundColor3 = COLORS.Panel
+bountyPanel.BackgroundTransparency = 0.15
+bountyPanel.Parent = screen
+corner(bountyPanel, 14)
+stroke(bountyPanel, COLORS.Button, 2)
+local bountyTitle = label(bountyPanel, "BOUNTIES", UDim2.new(1, -20, 0, 18), UDim2.fromOffset(10, 6), COLORS.Gold)
+bountyTitle.TextXAlignment = Enum.TextXAlignment.Left
+local bountyRows = {}
+for i = 1, 3 do
+	local y = 28 + (i - 1) * 29
+	local text = label(bountyPanel, "", UDim2.new(1, -74, 0, 18), UDim2.fromOffset(10, y))
+	text.TextXAlignment = Enum.TextXAlignment.Left
+	local cap = Instance.new("UITextSizeConstraint")
+	cap.MaxTextSize = 15 -- same size on every row
+	cap.Parent = text
+	local count = label(bountyPanel, "", UDim2.fromOffset(54, 18), UDim2.new(1, -62, 0, y), COLORS.Muted)
+	count.TextXAlignment = Enum.TextXAlignment.Right
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(1, -20, 0, 5)
+	track.Position = UDim2.fromOffset(10, y + 21)
+	track.BackgroundColor3 = Color3.fromRGB(50, 50, 80)
+	track.BorderSizePixel = 0
+	track.Parent = bountyPanel
+	corner(track, 3)
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(0, 1)
+	fill.BackgroundColor3 = COLORS.Good
+	fill.BorderSizePixel = 0
+	fill.Parent = track
+	corner(fill, 3)
+	bountyRows[i] = { Text = text, Count = count, Track = track, Fill = fill }
+end
+
+local function paintBounties()
+	local ok, list = pcall(game:GetService("HttpService").JSONDecode, game:GetService("HttpService"), player:GetAttribute("Bounties") or "[]")
+	list = ok and list or {}
+	local streak = player:GetAttribute("DailyStreak") or 0
+	bountyTitle.Text = streak > 0 and ("BOUNTIES  ·  Daily streak: day %d"):format(streak) or "BOUNTIES"
+	for i, row in bountyRows do
+		local b = list[i]
+		row.Text.Text = b and b.Text or ""
+		row.Count.Text = b and ("%d/%d"):format(b.Progress, b.Goal) or ""
+		row.Track.Visible = b ~= nil
+		row.Fill.Size = UDim2.fromScale(b and math.clamp(b.Progress / b.Goal, 0, 1) or 0, 1)
+	end
+end
+player:GetAttributeChangedSignal("Bounties"):Connect(paintBounties)
+player:GetAttributeChangedSignal("DailyStreak"):Connect(paintBounties)
+paintBounties()
+
+-------------------------------------------------------------------------------
 -- Top-right: music player (current track's cover, name and artist; previous, play/pause, next)
 -------------------------------------------------------------------------------
 
@@ -706,6 +763,8 @@ local function applyLayout()
 	local margin = compact and 6 or 10
 	currencyPanel.Position = UDim2.fromOffset(margin, margin)
 	scaleOf(currencyPanel).Scale = k
+	bountyPanel.Position = UDim2.fromOffset(margin, margin + 78 * k)
+	scaleOf(bountyPanel).Scale = k
 	musicPanel.Position = UDim2.new(1, -margin, 0, margin)
 	scaleOf(musicPanel).Scale = k
 

@@ -351,6 +351,32 @@ function Config.GetResearch(key: string)
 	return nil
 end
 
+-- Bounties (Phase 4): 3 short tasks at a time. Finishing one pays Seconds x Goal of your income
+-- (at least BountyMinStardust) plus RP, and a new one rolls in. MinPlayers: needs other players,
+-- so it only rolls (and stays) while the server has that many. Numbers are GUESSES.
+Config.Bounties = {
+	{ Kind = "Catch", Text = "Catch %d comets", Goals = { 4, 6, 8 }, Seconds = 15, RP = 5 },
+	{ Kind = "Deliver", Text = "Bring %d comets home", Goals = { 3, 5, 7 }, Seconds = 20, RP = 6 },
+	{ Kind = "Rare", Text = "Bring home %d Rare+", Goals = { 1, 2, 3 }, Seconds = 40, RP = 10 },
+	{ Kind = "Steal", Text = "Steal %d comets", Goals = { 1, 2 }, Seconds = 60, RP = 10, MinPlayers = 2 },
+	{ Kind = "Bonk", Text = "Bonk %d comet carriers", Goals = { 1, 2 }, Seconds = 60, RP = 10, MinPlayers = 2 },
+}
+Config.BountySlots = 3
+function Config.GetBounty(kind: string)
+	for _, def in Config.Bounties do
+		if def.Kind == kind then
+			return def
+		end
+	end
+	return nil
+end
+Config.BountyMinStardust = 150
+
+-- Daily reward: claimed on join once per UTC day. Coming back the next day raises the streak
+-- (1-7, then starts over); missing a day resets it. Pays Seconds of income (at least
+-- DailyMinStardust), and day 7 adds a Star Core. GUESSES.
+Config.Daily = { Seconds = { 60, 90, 120, 180, 240, 300, 480 }, DailyMinStardust = 300, Day7Cores = 1 }
+
 Config.OfflineRate = 0.5          -- offline earnings at 50% of live income
 Config.OfflineCapSeconds = 8 * 3600
 
