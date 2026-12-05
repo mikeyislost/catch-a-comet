@@ -2494,6 +2494,30 @@ AdminApi.Map = Map
 AdminApi.IncomeRate = incomeRate
 AdminApi.StageCost = stageCost
 AdminApi.HandleRequest = handleRequest
+-- Test bot: the cheapest of your next buys (what the gold pillar points at), bought through the
+-- same path as the floor buttons if you can afford it. Returns name, cost, bought.
+AdminApi.BuyNext = function(player: Player): (string?, number?, boolean?)
+	local profile = PlayerData.Get(player)
+	if not profile then
+		return nil
+	end
+	local data = profile.Data
+	local best, bestCost = nil, math.huge
+	for _, stage in BaseBuild.ActiveStages(data, 3) do
+		local cost = stageCost(data, stage)
+		if stage.Kind ~= "Rebirth" and cost < bestCost then
+			best, bestCost = stage, cost
+		end
+	end
+	if not best then
+		return nil
+	end
+	local bought = data.Stardust >= bestCost
+	if bought then
+		buyStage(player, best)
+	end
+	return best.Name, bestCost, bought
+end
 AdminApi.ForceRebirth = function(player: Player)
 	local data = PlayerData.Get(player)
 	if data then

@@ -367,6 +367,16 @@ Commands.Timers = function(admin, t)
 	return true, nextBuy(t, PlayerData.Get(t).Data), true
 end
 
+-- Test bot step: buy the cheapest next buy if affordable. Reply "name|cost|bought".
+Commands.BuyNext = function(admin, t)
+	sandbox(t)
+	local name, cost, bought = AdminApi.BuyNext(t)
+	if not name then
+		return true, "none", true
+	end
+	return true, ("%s|%d|%s"):format(name, cost, tostring(bought)), true
+end
+
 Commands.PacingStart = function(admin, t)
 	AdminApi.Pacing[t] = {}
 	return true, ("Measuring %s's purchases. Play, then press Stop."):format(t.Name), true
