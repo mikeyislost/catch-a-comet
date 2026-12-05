@@ -208,13 +208,24 @@ local plusButton = button(currencyPanel, "+", UDim2.fromOffset(54, 54), UDim2.ne
 -- Top-right: music player (current track's cover, name and artist; previous, play/pause, next)
 -------------------------------------------------------------------------------
 
+-- Its own ScreenGui that ignores the top bar (the right side of the bar is empty), so the
+-- panel can sit in the very corner: the same gap above it as beside it. Device safe insets
+-- still keep it clear of a phone's camera cut-out.
+local cornerGui = Instance.new("ScreenGui")
+cornerGui.Name = "CornerHUD"
+cornerGui.ResetOnSpawn = false
+cornerGui.IgnoreGuiInset = true
+cornerGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+cornerGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+cornerGui.Parent = playerGui
+
 local musicPanel = Instance.new("Frame")
 musicPanel.Name = "MusicPlayer"
 musicPanel.AnchorPoint = Vector2.new(1, 0)
 musicPanel.Size = UDim2.fromOffset(260, 118)
 musicPanel.BackgroundColor3 = COLORS.Panel
 musicPanel.BackgroundTransparency = 0.15
-musicPanel.Parent = screen
+musicPanel.Parent = cornerGui
 corner(musicPanel, 14)
 stroke(musicPanel, COLORS.Button, 2)
 
@@ -684,10 +695,11 @@ local function applyLayout()
 	local compact = vp.Y < 520
 	local k = compact and math.clamp(vp.Y / 560, 0.55, 0.8) or 1
 
+	-- corner panels: the same small gap to the screen edges on every side (smaller on phones).
+	-- The Stardust panel sits just under the Roblox buttons; the music player in the top-right corner.
+	local margin = compact and 6 or 10
+	currencyPanel.Position = UDim2.fromOffset(margin, margin)
 	scaleOf(currencyPanel).Scale = k
-
-	-- music player: in the top-right corner, with a margin that grows with the screen (8-16 px)
-	local margin = math.round(math.clamp(vp.X * 0.01, 8, 16))
 	musicPanel.Position = UDim2.new(1, -margin, 0, margin)
 	scaleOf(musicPanel).Scale = k
 
