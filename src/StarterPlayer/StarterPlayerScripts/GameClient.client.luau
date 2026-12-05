@@ -60,7 +60,8 @@ local sounds = {
 	Swing = makeSound("rbxassetid://85027090379188", 0.6),   -- Whoosh_22
 	Bonk = makeSound("rbxassetid://137499859855978", 0.9),   -- heavy punch hit
 	Impact = makeSound("rbxassetid://138533090376585", 0.5), -- Explosion Blast Impact Boom
-	Alarm = makeSound("rbxassetid://3165700530", 0.3),       -- synthesized alarm (free for everyone's use); was 0.6, too harsh
+	Alarm = makeSound("rbxassetid://80890994815283", 0.3),   -- Warning Beeps, Daily Sounds (synthesized, free); the old synth alarm was too harsh
+	-- other free alarm candidates that load: 17761221095 (Warning Tone Beep, BunnyNabbit), 17669542615 (mixkit dry pop-up alert)
 	Chime = makeSound("rbxassetid://4612374393", 0.5, 0.75), -- the pickup bling, lower: showers and rebirths (were the alarm)
 	Purchase = makeSound("rbxassetid://134810204798705", 0.8), -- Cash Register
 	Click = makeSound("rbxassetid://88442833509532", 0.5),   -- ui-simple-button-click
