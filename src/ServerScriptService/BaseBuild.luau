@@ -1029,9 +1029,9 @@ for lv = 1, 10 do
 end
 -- Orbital Ring (Rebirth 6 wing, placeholder greybox, inside the Refinery wing between the tank
 -- rows): a plinth with a console and an upright ring of 10 segments facing the wing's doorway.
--- GameServer lights RingSeg1..10 as the delivery chain grows. Price GUESS, like the forge's.
+-- GameServer lights RingSeg1..10 as the delivery chain grows. Price: ~4 min of Rebirth 6 income.
 local RING_X, RING_Z, RING_Y, RING_R = 53, -2, G + 9, 6
-build("Ring", "Orbital Ring", 600000000, function()
+build("Ring", "Orbital Ring", 400000000, function()
 	local list = {
 		Cyl("RingPlinth", 1, 10, RING_X, G, RING_Z, { Color = "Steel", Collide = true }),
 		P("RingPylon", Vector3.new(1.2, 3, 1.2), RING_X, G + 2.5, RING_Z, { Color = "Dark" }),
@@ -1054,9 +1054,9 @@ for lv = 1, 10 do
 end
 -- Deep Vault (Rebirth 7, placeholder greybox, in the front-left yard beside the west wing): an
 -- armoured bunker with a round vault door facing the pads. GameServer adds the door's prompt and
--- lights DeepSlot1..8 for banked comets. Price GUESS, like the forge's.
+-- lights DeepSlot1..8 for banked comets. Price: ~5 min of Rebirth 7 income.
 local DV_X, DV_Z = -58, -36
-build("Deep", "Deep Vault", 2000000000, function()
+build("Deep", "Deep Vault", 500000000, function()
 	local door = CFrame.new(DV_X + 7.5, FLOOR + 5.8, DV_Z)
 	local list = {
 		Box("DeepBase", DV_X - 10, DV_X + 10, DV_Z - 8, DV_Z + 8, FLOOR, FLOOR + 1, { Color = "Steel" }),

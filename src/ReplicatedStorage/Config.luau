@@ -162,12 +162,14 @@ Config.Upgrades = {
 	{ Key = "Alarm", Name = "Alarm Turret", Max = 5, Base = 700, Growth = 2.5, Desc = "Intruders on your base move 8% slower per level, and you get warned" },
 	{ Key = "Vault", Name = "Stardust Vault", Max = 5, Base = 1000, Growth = 2.6, Costs = { [5] = 38100 }, Desc = "+4h offline cap and +5% offline earnings per level" },
 	{ Key = "Uplink", Name = "Satellite Uplink", Max = 3, Base = 2500, Growth = 4, Costs = { 2000, 7100, 26600 }, Desc = "Pings lucky meteors (core and shower) and adds luck to every meteor you grab" },
-	-- Rebirth 5 wing (levels in Config.StarForge.Levels). Price GUESS: ~2 min of Rebirth 5 income, rising
-	{ Key = "Forge", Name = "Star Forge", Max = 10, Base = 100000000, Growth = 1.15, MinRebirths = 5, Desc = "Faster burns, more double tier-ups and boosters" },
-	-- Rebirth 6 wing (levels in Config.OrbitalRing.Levels). Price GUESS, like the forge's
-	{ Key = "Ring", Name = "Orbital Ring", Max = 10, Base = 300000000, Growth = 1.15, MinRebirths = 6, Desc = "Shorter chains, a longer chain window and a longer boost" },
-	-- Rebirth 7 wing (levels in Config.DeepVault.Levels). Price GUESS, like the forge's
-	{ Key = "Deep", Name = "Deep Vault", Max = 10, Base = 1000000000, Growth = 1.15, MinRebirths = 7, Desc = "More vault slots and a higher value cap" },
+	-- Wing prices (mikey OK, 2026-12-05): a full wing (building + 10 levels) is ~15-20 min of
+	-- end-of-run income at its rebirth (sim: R5 ~50M/min, R6/R7 ~100M/min). Wings reset each rebirth.
+	-- Rebirth 5 wing (levels in Config.StarForge.Levels)
+	{ Key = "Forge", Name = "Star Forge", Max = 10, Base = 20000000, Growth = 1.25, MinRebirths = 5, Desc = "Faster burns, more double tier-ups and boosters" },
+	-- Rebirth 6 wing (levels in Config.OrbitalRing.Levels)
+	{ Key = "Ring", Name = "Orbital Ring", Max = 10, Base = 40000000, Growth = 1.25, MinRebirths = 6, Desc = "Shorter chains, a longer chain window and a longer boost" },
+	-- Rebirth 7 wing (levels in Config.DeepVault.Levels)
+	{ Key = "Deep", Name = "Deep Vault", Max = 10, Base = 45000000, Growth = 1.25, MinRebirths = 7, Desc = "More vault slots and a higher value cap" },
 }
 
 function Config.GetUpgrade(key: string)
@@ -290,7 +292,7 @@ Config.ReplaceSellSeconds = 30
 
 -- Rebirth: reset Stardust, pads and upgrades. The reward is Star Cores for the
 -- Rebirth Shop (Config.Perks); there is no flat income bonus any more.
-Config.RebirthCostGrowth = 3      -- past the Config.RebirthCosts list, each rebirth costs 3x the last
+Config.RebirthCostGrowth = 1.5    -- past the Config.RebirthCosts list, each rebirth costs 1.5x the last (was 3x; income plateaus ~1.7M/s past R6, mikey OK 2026-12-05)
 Config.RebirthMinObsLevel = 20    -- the base must be built out first...
 Config.RebirthMinPads = 8         -- ...and have at least this many pads
 
@@ -319,7 +321,7 @@ function Config.StarCoresFor(rebirthNumber: number): number
 	return 3 + rebirthNumber
 end
 
--- Progression v3: rebirth N costs N+4 minutes of end-of-run income (rebirths 1-6); past that, x3 each.
+-- Progression v3: rebirth N costs N+4 minutes of end-of-run income (rebirths 1-6); past that, x1.5 each.
 Config.RebirthCosts = { 139000, 1712000, 9072000, 44064000, 227070000, 497100000 }
 
 function Config.RebirthCost(rebirths: number): number
