@@ -21,6 +21,7 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 -- Player settings (Settings menu); real values are applied once the saved ones load
+local masterVolume = Config.Audio.DefaultMasterVolume
 local gameVolume = Config.Audio.DefaultGameVolume
 local musicVolume = Config.Audio.DefaultMusicVolume
 local highDetailOn = true
@@ -69,8 +70,8 @@ local sounds = {
 
 local function play(name: string)
 	local s = sounds[name]
-	if s and gameVolume > 0 then
-		s.Volume = baseVolume[s] * gameVolume
+	if s and gameVolume * masterVolume > 0 then
+		s.Volume = baseVolume[s] * gameVolume * masterVolume
 		SoundService:PlayLocalSound(s)
 	end
 end
@@ -80,7 +81,7 @@ local music = Instance.new("Sound")
 music.Name = "Music"
 music.Parent = SoundService
 local function applyMusicVolume()
-	music.Volume = Config.Audio.MusicLevel * musicVolume
+	music.Volume = Config.Audio.MusicLevel * musicVolume * masterVolume
 end
 applyMusicVolume()
 task.spawn(function()
@@ -771,11 +772,11 @@ local function openCustomize()
 end
 
 -------------------------------------------------------------------------------
--- Settings menu: High Detail (off by default on phones), Game Volume and Music Volume
+-- Settings menu: High Detail (off by default on phones), Overall, Game and Music Volume
 -------------------------------------------------------------------------------
 
 local UserInputService = game:GetService("UserInputService")
-local settingsWindow, settingsBody = makeWindow("Settings", 300)
+local settingsWindow, settingsBody = makeWindow("Settings", 376)
 
 local function defaultHighDetail(): boolean
 	-- Touch-only devices (phones, most tablets) start with High Detail off
@@ -925,7 +926,17 @@ local function sliderRow(y: number, title: string, get: () -> number, set: (numb
 	return paint
 end
 
-local paintGameVolume = sliderRow(76, "Game Volume", function()
+local paintMasterVolume = sliderRow(76, "Overall Volume", function()
+	return masterVolume
+end, function(v, done)
+	masterVolume = v
+	applyMusicVolume()
+	if done then
+		play("Click") -- a sample at the new level
+		Request:FireServer("SetSetting", "MasterVolume", v)
+	end
+end)
+local paintGameVolume = sliderRow(152, "Game Volume", function()
 	return gameVolume
 end, function(v, done)
 	gameVolume = v
@@ -934,7 +945,7 @@ end, function(v, done)
 		Request:FireServer("SetSetting", "GameVolume", v)
 	end
 end)
-local paintMusicVolume = sliderRow(152, "Music Volume", function()
+local paintMusicVolume = sliderRow(228, "Music Volume", function()
 	return musicVolume
 end, function(v, done)
 	musicVolume = v
@@ -962,12 +973,17 @@ task.spawn(function()
 	elseif player:GetAttribute("Set_Sfx") == false then
 		gameVolume = 0
 	end
+	local savedMaster = player:GetAttribute("Set_MasterVolume")
+	if type(savedMaster) == "number" then
+		masterVolume = savedMaster
+	end
 	local savedMusic = player:GetAttribute("Set_MusicVolume")
 	if type(savedMusic) == "number" then
 		musicVolume = savedMusic
-		applyMusicVolume()
 	end
+	applyMusicVolume()
 	paintHighDetail()
+	paintMasterVolume()
 	paintGameVolume()
 	paintMusicVolume()
 end)

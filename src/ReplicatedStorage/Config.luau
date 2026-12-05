@@ -34,6 +34,7 @@ Config.PityCatches = 15            -- guarantee the window's 4th tier (Epic at t
 -- defaults are deliberately quiet. Music: asset ids played in order on a loop; empty = no music
 -- yet (mikey wants an NCS track; add its id here once it's uploaded).
 Config.Audio = {
+	DefaultMasterVolume = 1, -- Overall Volume, on top of the other two
 	DefaultGameVolume = 0.5,
 	DefaultMusicVolume = 0.3,
 	MusicLevel = 0.5, -- music's own level before the player's Music Volume
