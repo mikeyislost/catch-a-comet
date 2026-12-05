@@ -49,7 +49,7 @@ Stop pricing with `Base × Growth^L`. Price each of the 76 build-order steps (pl
 1. **Enough comets for everyone.** Keep at least 2 catchable comets per player in the crater, topped up straight away when one is grabbed. Single drops become per player, not per server. Showers stay as the big moment.
 2. **Bad-luck protection (pity meter).** Guarantee an Epic+ within every 15 catches, shown as a meter on the HUD. Rebirth Shop perks shorten it.
 3. **Stardust fragments.** Small pickups scattered across the crater that respawn. Walk over one to collect about 5–10 s of income. There is always something to grab on the way out and back.
-4. **Bounties.** 3 rotating short tasks, for example "catch 5 comets", "deliver a Rare+", "bonk a carrier". They pay Stardust and Research Points (and Rebirth Tokens at higher tiers). These are the "quests" already planned for Phase 4.
+4. **Bounties.** 3 rotating short tasks, for example "catch 5 comets", "deliver a Rare+", "bonk a carrier". They pay Stardust and Research Points (and Star Cores at higher tiers). These are the "quests" already planned for Phase 4.
 5. **Next-upgrade pointer.** A beam or arrow from the player to the next build button they can afford, shown when they have enough Stardust. Right now only the nearest button shows its name.
 6. Later: mini-events every ~90 s between showers (a Golden comet race, a fragment rain, a 30 s double-value window).
 
@@ -115,11 +115,11 @@ Later variety at low cost: variants (Shiny ×2, Golden ×5) on any tier. That gi
 
 ## 3. Rebirth Shop
 
-Each rebirth pays **Rebirth Tokens** (name TBD): 3 + the rebirth number, so 4, 5, 6 and so on. Higher bounties pay a few extra.
+Each rebirth pays **Star Cores**: 3 + the rebirth number, so 4, 5, 6 and so on. Higher bounties pay a few extra Star Cores.
 
 The +25% income per rebirth is replaced by the sliding table plus the perks. Nobody has rebirthed for real yet, so there are no saves to migrate.
 
-| Perk | Effect per level | Cost (tokens) | Max |
+| Perk | Effect per level | Cost (Star Cores) | Max |
 |---|---|---|---|
 | Head Start | Start each run with +1 pad | 1, 2, 3, 4 | 4 |
 | Seed Fund | Start each run with 5 min of last run's income | 2 | 3 |
@@ -147,13 +147,13 @@ The +25% income per rebirth is replaced by the sliding table plus the perks. Nob
 1. Economy sim and cost table, then re-price pads, upgrades, build steps and rebirth.
 2. Downtime v1: per-player comet top-up, pity meter, fragments, next-upgrade pointer.
 3. Rarity ladder plus sliding window, 12 Index plinths and locked labels.
-4. Rebirth Shop v1: tokens and the perk table above.
+4. Rebirth Shop v1: Star Cores and the perk table above.
 5. Research Lab room plus research tiers.
 6. Bounties (the planned quests), then the 7-player test and tuning.
 
 ## Questions for mikey
 
-- What should the rebirth currency be called: Rebirth Tokens, Star Cores or Nova Shards?
+- ~~Rebirth currency name~~ Decided: **Star Cores**.
 - Are the rarity names OK, especially Celestial, Nebula, Quasar, Supernova, Void and Singularity?
-- What should the research room be called: Research Lab, Comet Lab or Spectroscopy Lab? (Decided: it's a room inside the observatory.)
+- ~~Research room name~~ Decided: **Research Lab**, a room inside the observatory.
 - Is it OK to remove the +25% income per rebirth in favour of the sliding table plus perks?
