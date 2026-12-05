@@ -1235,6 +1235,97 @@ local function useForge(player: Player)
 	refreshAttributes(player)
 end
 
+-- Deep Vault (Rebirth 7 wing): bank the comet you carry (safe from thieves, earns into the vault
+-- with a growing multiplier, offline too), or press empty-handed to collect. Numbers: Config.DeepVault
+local function deepLevel(data)
+	return Config.DeepVault.Levels[upLevel(data, "Deep")] or Config.DeepVault.Levels[0]
+end
+
+local function deepBanked(data): number
+	local max = deepLevel(data).Max
+	local paid = data.DeepVaultPaid or 0
+	local stop = math.min(now(), paid + Config.DeepVault.CapHours * 3600)
+	local total = 0
+	for _, e in data.DeepVault or {} do
+		total += Config.DeepVaultEarned(Config.GetRarity(e.R).Rate, e.At, math.max(e.At, paid), stop, max)
+	end
+	return math.floor(total)
+end
+
+local function deepText(data): string
+	local vault = data.DeepVault or {}
+	local slots = deepLevel(data).Slots
+	if #vault == 0 then
+		return ("Deep Vault  0/%d\nBank a comet here"):format(slots)
+	end
+	return ("Deep Vault  %d/%d\n%s banked (E)"):format(#vault, slots, Config.FormatNumber(deepBanked(data)))
+end
+
+local function useDeep(player: Player)
+	local profile = PlayerData.Get(player)
+	if not profile then
+		return
+	end
+	local data = profile.Data
+	if not (data.Built and data.Built.Deep) then
+		return
+	end
+	data.DeepVault = data.DeepVault or {}
+	local vault = data.DeepVault
+	local comet = carrying[player]
+	if not comet then
+		local amount = deepBanked(data)
+		if amount <= 0 then
+			Notify:FireClient(player, "Carry a comet here to bank it in the Deep Vault. Banked comets are safe and earn more the longer they stay.")
+			return
+		end
+		earn(data, amount)
+		data.DeepVaultPaid = now()
+		refreshAttributes(player)
+		Fx:FireClient(player, "Upgrade")
+		Notify:FireClient(player, ("Collected %s Stardust from the Deep Vault!"):format(Config.FormatNumber(amount)), "Good")
+		return
+	end
+	local rarityName = comet:GetAttribute("Rarity") :: string?
+	if not rarityName then
+		return
+	end
+	local note = ""
+	if #vault == 0 then
+		data.DeepVaultPaid = now() -- nothing was earning, so the collect window starts now
+	elseif #vault >= deepLevel(data).Slots then
+		-- full: pay out what's banked, then swap out the worst comet if this one is better
+		local worst, worstRate = 1, math.huge
+		for i, e in vault do
+			local rate = Config.GetRarity(e.R).Rate
+			if rate < worstRate then
+				worst, worstRate = i, rate
+			end
+		end
+		if Config.GetRarity(rarityName).Rate <= worstRate then
+			Notify:FireClient(player, "The Deep Vault is full of better comets. Place this one on a pad.", "Bad")
+			return
+		end
+		local sold = vault[worst].R
+		local paid = deepBanked(data) + sellValue(sold)
+		earn(data, paid)
+		data.DeepVaultPaid = now()
+		table.remove(vault, worst)
+		note = ("  Swapped out a %s (+%s Stardust)."):format(sold, Config.FormatNumber(paid))
+	end
+	carrying[player] = nil
+	comet:Destroy()
+	applySpeed(player)
+	if not Config.IsForged(rarityName) then
+		data.Discovered[rarityName] = true
+	end
+	data.ResearchPoints = (data.ResearchPoints or 0) + Config.RarityIndex(rarityName)
+	table.insert(vault, { R = rarityName, At = now() })
+	refreshAttributes(player)
+	Fx:FireClient(player, "Upgrade")
+	Notify:FireClient(player, ("%s banked in the Deep Vault (%d/%d): safe from thieves.%s"):format(rarityName, #vault, deepLevel(data).Slots, note), "Good")
+end
+
 local function trySteal(thief: Player, owner: Player, padIndex: number, expected: string)
 	-- Every rejection tells the thief why, so a steal never silently "does nothing"
 	local function reject(reason: string, message: string)
@@ -1613,6 +1704,51 @@ function renderBase(player: Player, animate: boolean?)
 					useRing(who)
 				else
 					Notify:FireClient(who, ("This is %s's Orbital Ring."):format(player.DisplayName))
+				end
+			end)
+		elseif p.Name == "DeepDoor" and not p:FindFirstChildOfClass("ProximityPrompt") then
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.ActionText = "Use vault"
+			prompt.ObjectText = "Deep Vault"
+			prompt.HoldDuration = 0
+			prompt.MaxActivationDistance = 10
+			prompt.RequiresLineOfSight = false
+			prompt.Parent = p
+			local gui = Instance.new("BillboardGui")
+			gui.Size = UDim2.fromOffset(220, 60)
+			gui.StudsOffset = Vector3.new(0, 10, 0) -- above the bunker roof
+			gui.MaxDistance = 80
+			gui.Parent = p
+			local text = Instance.new("TextLabel")
+			text.Size = UDim2.fromScale(1, 1)
+			text.BackgroundTransparency = 1
+			text.TextScaled = true
+			text.Font = Enum.Font.GothamBlack
+			text.TextColor3 = Color3.fromRGB(255, 210, 110)
+			text.TextStrokeTransparency = 0.1
+			text.Parent = gui
+			-- one lamp per slot: lit in the banked comet's colour
+			local visuals = plot.UpgradeVisuals
+			task.spawn(function()
+				while p.Parent do
+					text.Text = deepText(data)
+					local vault = data.DeepVault or {}
+					for i = 1, 8 do
+						local lamp = visuals:FindFirstChild("DeepSlot" .. i)
+						if lamp and lamp:IsA("BasePart") then
+							local e = vault[i]
+							lamp.Material = e and Enum.Material.Neon or Enum.Material.Metal
+							lamp.Color = e and Config.GetRarity(e.R).Color or (i <= deepLevel(data).Slots and BaseBuild.Palette.Steel or BaseBuild.Palette.Dark)
+						end
+					end
+					task.wait(1)
+				end
+			end)
+			prompt.Triggered:Connect(function(who)
+				if who == player then
+					useDeep(who)
+				else
+					Notify:FireClient(who, ("This is %s's Deep Vault."):format(player.DisplayName))
 				end
 			end)
 		elseif p.Name == "LabTerminal" and not p:FindFirstChildOfClass("ProximityPrompt") then
@@ -2220,6 +2356,8 @@ local function doRebirth(player: Player, data)
 	data.Upgrades = {}
 	data.Built = {} -- the observatory goes back to a bare slab
 	data.Forge = nil
+	data.DeepVault = {} -- banked comets go with the rest of the base
+	data.DeepVaultPaid = 0
 	local start = 0
 	for _, def in Config.Research do
 		if def.Start and researched(data, def.Key) then

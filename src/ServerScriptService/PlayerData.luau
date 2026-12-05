@@ -46,6 +46,8 @@ local function defaultData()
 		Bounties = {},          -- { { Kind, Goal, Progress } } (Config.Bounties)
 		DailyDay = 0,           -- UTC day number of the last daily reward
 		DailyStreak = 0,        -- 1-7
+		DeepVault = {},         -- banked comets { { R = rarity, At = os.time() } } (Config.DeepVault)
+		DeepVaultPaid = 0,      -- os.time() of the last Deep Vault collect
 		LastOnline = 0,
 		PendingOffline = 0,
 		StarterPackBought = false,

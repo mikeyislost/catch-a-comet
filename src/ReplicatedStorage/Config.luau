@@ -166,6 +166,8 @@ Config.Upgrades = {
 	{ Key = "Forge", Name = "Star Forge", Max = 10, Base = 100000000, Growth = 1.15, MinRebirths = 5, Desc = "Faster burns, more double tier-ups and boosters" },
 	-- Rebirth 6 wing (levels in Config.OrbitalRing.Levels). Price GUESS, like the forge's
 	{ Key = "Ring", Name = "Orbital Ring", Max = 10, Base = 300000000, Growth = 1.15, MinRebirths = 6, Desc = "Shorter chains, a longer chain window and a longer boost" },
+	-- Rebirth 7 wing (levels in Config.DeepVault.Levels). Price GUESS, like the forge's
+	{ Key = "Deep", Name = "Deep Vault", Max = 10, Base = 1000000000, Growth = 1.15, MinRebirths = 7, Desc = "More vault slots and a higher value cap" },
 }
 
 function Config.GetUpgrade(key: string)
@@ -474,6 +476,53 @@ Config.OrbitalRing = {
 		[10] = { Links = 5, Window = 40, Seconds = 100 },
 	},
 }
+
+-- Deep Vault (Rebirth 7 wing). Bank a comet you carry instead of placing it: banked comets can't
+-- be stolen and earn into the vault (their Rate x their multiplier), offline too, for up to
+-- CapHours after your last collect. A comet's multiplier starts at Start and grows GrowPerMin
+-- a minute up to the level's Max. Press the vault door empty-handed to collect. All GUESSES.
+Config.DeepVault = {
+	Name = "Deep Vault",
+	MinRebirths = 7,
+	Start = 0.5,
+	GrowPerMin = 0.01,
+	CapHours = 8,
+	-- per Deep Vault level (0 = just built)
+	Levels = {
+		[0] = { Slots = 3, Max = 2.0 },
+		[1] = { Slots = 3, Max = 2.1 },
+		[2] = { Slots = 4, Max = 2.2 },
+		[3] = { Slots = 4, Max = 2.3 },
+		[4] = { Slots = 5, Max = 2.4 },
+		[5] = { Slots = 5, Max = 2.5 },
+		[6] = { Slots = 6, Max = 2.6 },
+		[7] = { Slots = 6, Max = 2.7 },
+		[8] = { Slots = 7, Max = 2.8 },
+		[9] = { Slots = 7, Max = 2.9 },
+		[10] = { Slots = 8, Max = 3.0 },
+	},
+}
+
+-- Stardust a comet earning `rate`/s, banked at time `at`, earns in the Deep Vault between
+-- times a and b (its multiplier climbs linearly from Start, then holds at max)
+function Config.DeepVaultEarned(rate: number, at: number, a: number, b: number, max: number): number
+	if b <= a then
+		return 0
+	end
+	local start = Config.DeepVault.Start
+	local g = Config.DeepVault.GrowPerMin / 60
+	local top = math.max(0, (max - start) / g) -- seconds until the multiplier reaches max
+	local function area(u: number): number
+		u = math.max(0, u)
+		if u <= top then
+			return start * u + g * u * u / 2
+		end
+		return start * top + g * top * top / 2 + max * (u - top)
+	end
+	return rate * (area(b - at) - area(a - at))
+end
+assert(math.abs(Config.DeepVaultEarned(1, 0, 0, 9000, 2) - 11250) < 1e-6) -- x0.5 -> x2 over 150 min
+assert(math.abs(Config.DeepVaultEarned(1, 0, 9000, 9060, 2) - 120) < 1e-6) -- capped at x2
 
 local FORGED_PREFIX = "Forged "
 local forgedCache = {}

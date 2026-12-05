@@ -105,6 +105,8 @@ BaseBuild.Spots = {
 	F = Vector3.new(-50, G, -4), -- Forge levels are bought in the Upgrades tab only, never on the floor
 	Ring = Vector3.new(44, G, -2), -- east (Refinery) wing, in front of the ring
 	O = Vector3.new(44, G, -2), -- Ring levels are bought in the Upgrades tab only, never on the floor
+	Deep = Vector3.new(-42, FLOOR, -36), -- front-left yard, in front of the Deep Vault's door
+	DV = Vector3.new(-42, FLOOR, -36), -- Deep Vault levels are bought in the Upgrades tab only
 }
 for i, p in BaseBuild.PadPositions do
 	BaseBuild.Spots["P" .. i] = Vector3.new(p.X, G, p.Z) -- a pad's button sits where the pad will appear
@@ -1050,6 +1052,33 @@ for lv = 1, 10 do
 		return { P("RingMoon", Vector3.new(0.9, 0.9, 0.9), RING_X, RING_Y + math.cos(a) * (RING_R + 1.4), RING_Z + math.sin(a) * (RING_R + 1.4), { Color = RGB(200, 230, 255), Material = Enum.Material.Neon, Shape = Enum.PartType.Ball }) }
 	end)
 end
+-- Deep Vault (Rebirth 7, placeholder greybox, in the front-left yard beside the west wing): an
+-- armoured bunker with a round vault door facing the pads. GameServer adds the door's prompt and
+-- lights DeepSlot1..8 for banked comets. Price GUESS, like the forge's.
+local DV_X, DV_Z = -58, -36
+build("Deep", "Deep Vault", 2000000000, function()
+	local door = CFrame.new(DV_X + 7.5, FLOOR + 5.8, DV_Z)
+	local list = {
+		Box("DeepBase", DV_X - 10, DV_X + 10, DV_Z - 8, DV_Z + 8, FLOOR, FLOOR + 1, { Color = "Steel" }),
+		Box("DeepBody", DV_X - 8, DV_X + 7, DV_Z - 6, DV_Z + 6, FLOOR + 1, FLOOR + 13, { Color = "Dark" }),
+		Box("DeepRoof", DV_X - 9, DV_X + 8, DV_Z - 7, DV_Z + 7, FLOOR + 13, FLOOR + 14, { Color = "Steel", Material = Enum.Material.Metal }),
+		PC("DeepDoorFrame", Vector3.new(0.6, 9.4, 9.4), door, { Color = "Accent", Shape = CYL }),
+		PC("DeepDoor", Vector3.new(1, 8, 8), door * CFrame.new(0.3, 0, 0), { Color = "Metal", Material = Enum.Material.Metal, Shape = CYL, Collide = true }),
+		PC("DeepWheel", Vector3.new(0.4, 0.6, 4.4), door * CFrame.new(0.95, 0, 0), { Color = "Steel" }),
+		PC("DeepWheel", Vector3.new(0.4, 4.4, 0.6), door * CFrame.new(0.95, 0, 0), { Color = "Steel" }),
+	}
+	-- one lamp per vault slot, in a row above the door
+	for i = 1, 8 do
+		table.insert(list, P("DeepSlot" .. i, Vector3.new(0.4, 0.8, 0.8), DV_X + 7.2, FLOOR + 11.6, DV_Z - 4.9 + (i - 1) * 1.4, { Color = "Steel" }))
+	end
+	return list
+end)
+-- Deep Vault levels (effects in Config.DeepVault.Levels): a gold stud joins the roof edge per level
+for lv = 1, 10 do
+	level("Deep", "Deep Vault", lv, "DV", function()
+		return { P("DeepBand", Vector3.new(0.8, 0.4, 0.8), DV_X + 7.6, FLOOR + 14.2, DV_Z - 6.3 + lv * 1.15, { Color = RGB(255, 200, 80), Material = Enum.Material.Neon }) }
+	end)
+end
 table.insert(Stages, { Id = "Rebirth", Name = "Rebirth", Spot = "Rebirth", Kind = "Rebirth", Prereq = lastBuild, Build = function()
 	local x, z = 30, -84
 	return {
@@ -1080,6 +1109,7 @@ local TIERS = {
 	{ Building = "B11", Steps = { "Pad12", "Speed10", "Telescope9", "Telescope10", "Refinery9", "Refinery10" } },
 	{ Building = "Forge", Steps = { "Forge", "Forge1", "Forge2", "Forge3", "Forge4", "Forge5", "Forge6", "Forge7", "Forge8", "Forge9", "Forge10" } },
 	{ Building = "Ring", Steps = { "Ring", "Ring1", "Ring2", "Ring3", "Ring4", "Ring5", "Ring6", "Ring7", "Ring8", "Ring9", "Ring10" } },
+	{ Building = "Deep", Steps = { "Deep", "DeepVault1", "DeepVault2", "DeepVault3", "DeepVault4", "DeepVault5", "DeepVault6", "DeepVault7", "DeepVault8", "DeepVault9", "DeepVault10" } },
 }
 local tierOf = {}
 for tier, def in TIERS do
