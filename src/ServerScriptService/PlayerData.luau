@@ -10,6 +10,13 @@ local Config = require(ReplicatedStorage:WaitForChild("Config"))
 
 local STORE_NAME = "CatchAComet_v1"
 local MAX_RECEIPTS = 100
+local SCHEMA_VERSION = 1 -- bump it and add MIGRATIONS[old] when the save shape changes
+local LOCK_STALE = 360 -- a session lock not refreshed for this long (autosave is every 120 s) is dead
+local LOCK_WAIT = 20 -- seconds to wait for another server's leave-save before taking its lock
+
+-- MIGRATIONS[v](data) upgrades a version-v save to v + 1. None yet: Version 1 is the format
+-- every save already had (Version missing = 1).
+local MIGRATIONS: { [number]: (any) -> () } = {}
 
 local store = nil
 do
@@ -26,6 +33,7 @@ local profiles = {} -- [Player] = { Data = table, CanSave = boolean }
 
 local function defaultData()
 	return {
+		Version = SCHEMA_VERSION,
 		Stardust = 0,
 		TotalEarned = 0,        -- lifetime Stardust earned (leaderboard stat, never goes down)
 		Rebirths = 0,           -- each one pays Star Cores for the Rebirth Shop (Phase 4)
@@ -62,6 +70,11 @@ local function defaultData()
 end
 
 local function reconcile(data)
+	data.Version = data.Version or 1
+	while data.Version < SCHEMA_VERSION do
+		MIGRATIONS[data.Version](data)
+		data.Version += 1
+	end
 	-- Profiles saved before TotalEarned existed start from their current Stardust
 	if data.TotalEarned == nil then
 		data.TotalEarned = data.Stardust or 0
@@ -83,25 +96,54 @@ local function keyFor(player: Player): string
 	return "player_" .. player.UserId
 end
 
+-- The save's session lock: { Job = server JobId, At = unix time }. Another server holding a
+-- fresh lock means the player's last server is still saving them.
+local function lockedByOther(old): boolean
+	local lock = type(old) == "table" and old.Lock
+	return type(lock) == "table" and lock.Job ~= game.JobId and os.time() - (lock.At or 0) < LOCK_STALE
+end
+
 function PlayerData.Load(player: Player)
 	local data = nil
 	local canSave = store ~= nil
 
 	if store then
-		for attempt = 1, 3 do
+		local waited, failures = 0, 0
+		while true do
+			local locked = false
 			local ok, result = pcall(function()
-				return store:GetAsync(keyFor(player))
+				return store:UpdateAsync(keyFor(player), function(old)
+					locked = false -- the transform can run more than once
+					if lockedByOther(old) and waited < LOCK_WAIT then
+						locked = true
+						return nil -- leave it; their leave-save is still running
+					end
+					if type(old) ~= "table" then
+						return nil -- new player: the first save writes it
+					end
+					old.Lock = { Job = game.JobId, At = os.time() }
+					return old, { player.UserId }
+				end)
 			end)
-			if ok then
+			if ok and not locked then
 				data = result
 				break
-			end
-			warn(("[PlayerData] Load attempt %d failed for %s: %s"):format(attempt, player.Name, tostring(result)))
-			if attempt == 3 then
-				-- Never overwrite real progress with a blank profile.
-				canSave = false
+			elseif ok then
+				waited += 2
+				task.wait(2)
 			else
+				failures += 1
+				warn(("[PlayerData] Load attempt %d failed for %s: %s"):format(failures, player.Name, tostring(result)))
+				if failures == 3 then
+					-- Never overwrite real progress with a blank profile.
+					canSave = false
+					break
+				end
 				task.wait(1.5)
+			end
+			if not player.Parent then
+				canSave = false -- left while we waited: don't take the lock from the other server
+				break
 			end
 		end
 	end
@@ -136,7 +178,9 @@ local function pruneReceipts(data)
 	data.Receipts = keep
 end
 
-function PlayerData.Save(player: Player): boolean
+-- Writes the save unless another server has taken the lock since (then this server's copy
+-- is the older one). release = true drops the lock (the player is leaving).
+function PlayerData.Save(player: Player, release: boolean?): boolean
 	local profile = profiles[player]
 	if not profile or not profile.CanSave or not store then
 		return false
@@ -146,10 +190,23 @@ function PlayerData.Save(player: Player): boolean
 	pruneReceipts(data)
 
 	for attempt = 1, 3 do
+		local stolen = false
 		local ok, err = pcall(function()
-			store:SetAsync(keyFor(player), data, { player.UserId })
+			store:UpdateAsync(keyFor(player), function(old)
+				stolen = false
+				if lockedByOther(old) then
+					stolen = true
+					return nil
+				end
+				data.Lock = not release and { Job = game.JobId, At = os.time() } or nil
+				return data, { player.UserId }
+			end)
 		end)
-		if ok then
+		if ok and stolen then
+			warn(("[PlayerData] %s's save is locked by another server; not saving here"):format(player.Name))
+			profile.CanSave = false
+			return false
+		elseif ok then
 			return true
 		end
 		warn(("[PlayerData] Save attempt %d failed for %s: %s"):format(attempt, player.Name, tostring(err)))
@@ -159,7 +216,7 @@ function PlayerData.Save(player: Player): boolean
 end
 
 function PlayerData.Release(player: Player)
-	PlayerData.Save(player)
+	PlayerData.Save(player, true)
 	profiles[player] = nil
 end
 
