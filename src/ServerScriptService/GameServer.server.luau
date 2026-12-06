@@ -65,6 +65,12 @@ local function track(player: Player, event: string, value: number?, field: strin
 	pcall(AnalyticsService.LogCustomEvent, AnalyticsService, player, event, value or 1,
 		field and { [Enum.AnalyticsCustomFieldKeys.CustomField01.Name] = field } or nil)
 end
+-- First-session funnel (Creator Dashboard > Analytics > Funnels). Roblox counts each step once
+-- per player, so calling a step again is harmless.
+local function funnel(player: Player, step: number, name: string)
+	pcall(AnalyticsService.LogOnboardingFunnelStepEvent, AnalyticsService, player, step, name)
+end
+local joinedAt = {} -- [Player] = os.clock() at join (SessionEnd minutes)
 -- Lifetime PvP record (shown in the Star Scope)
 local function record(player: Player, key: string)
 	local profile = PlayerData.Get(player)
@@ -245,6 +251,7 @@ local function discoveredString(data): string
 	return table.concat(names, ",")
 end
 
+local oddsText -- Lucky Shower odds for the shop (defined after playerLuck)
 local function refreshAttributes(player: Player)
 	local profile = PlayerData.Get(player)
 	if not profile then
@@ -264,6 +271,7 @@ local function refreshAttributes(player: Player)
 	player:SetAttribute("Pity", data.Pity or 0)
 	player:SetAttribute("UnlockedTiers", unlockedTiers(data))
 	player:SetAttribute("PityCatches", pityCatches(data))
+	player:SetAttribute("ShowerOdds", oddsText(data))
 	player:SetAttribute("ResearchPoints", data.ResearchPoints or 0)
 	player:SetAttribute("StarCores", data.StarCores or 0)
 	for _, perk in Config.Perks do
@@ -306,6 +314,7 @@ local function refreshAttributes(player: Player)
 	data.Settings = data.Settings or {}
 	player:SetAttribute("Set_HighDetail", data.Settings.HighDetail)
 	player:SetAttribute("Set_Sfx", data.Settings.Sfx)
+	player:SetAttribute("Set_Shake", data.Settings.Shake)
 	player:SetAttribute("Set_MasterVolume", data.Settings.MasterVolume)
 	player:SetAttribute("Set_GameVolume", data.Settings.GameVolume)
 	player:SetAttribute("Set_MusicVolume", data.Settings.MusicVolume)
@@ -447,6 +456,7 @@ local function bountyProgress(player: Player, kind: string)
 				table.remove(data.Bounties, i)
 				fillBounties(data)
 				Notify:FireClient(player, ("Bounty done: %s! +%s Stardust, +%d RP"):format(def.Text:format(b.Goal), Config.FormatNumber(pay), def.RP), "Good")
+				track(player, "BountyDone", 1, kind)
 				Fx:FireClient(player, "Upgrade")
 			end
 			break
@@ -501,20 +511,52 @@ local function playerLuck(data, luck: number): number
 	return (luck + Config.UplinkLuckPerLevel * upLevel(data, "Uplink")) * (1 + 0.05 * perkLevel(data, "LuckySky"))
 end
 
+-- Chance of each tier in a player's window for one meteor of this luck: the same weights as
+-- rollWindowPos, plus the Telescope's one-tier bump (never past the top tier). Pity not included.
+local function windowOdds(data, luck: number): { number }
+	local w, total = {}, 0
+	for pos, x in Config.WindowWeights do
+		w[pos] = pos >= 3 and x * luck or x
+		total += w[pos]
+	end
+	local b = math.min(1, 0.03 * upLevel(data, "Telescope"))
+	local odds = {}
+	for pos in w do
+		odds[pos] = w[pos] / total * (pos < #w and 1 - b or 1) + (pos > 1 and w[pos - 1] / total * b or 0)
+	end
+	return odds
+end
+
+-- Paid random items policy: the Lucky Shower changes odds, so the shop shows the real ones first.
+-- One line per tier: "Name  normal% -> shower%"
+function oddsText(data): string
+	local normal, shower = windowOdds(data, playerLuck(data, 1)), windowOdds(data, playerLuck(data, Config.ShowerLuck))
+	local function pct(x: number): string
+		return x >= 0.01 and ("%.1f%%"):format(x * 100) or ("%.2f%%"):format(x * 100)
+	end
+	local bottom = unlockedTiers(data) - #Config.WindowWeights
+	local lines = {}
+	for pos = #normal, 1, -1 do
+		table.insert(lines, ("%s  %s -> %s"):format(Config.Rarities[bottom + pos].Name, pct(normal[pos]), pct(shower[pos])))
+	end
+	return table.concat(lines, "\n")
+end
+
 -- Rolls a rarity from this player's own 6-tier window (rebirths and research slide it up),
 -- or uses `pos` if it was rolled already (a meteor's hint). Also runs the pity meter.
-local function rollRarity(data, luck: number, pos: number?): string
+local function rollRarity(data, luck: number, pos: number?): (string, boolean)
 	pos = pos or rollWindowPos(luck)
+	local pityHit = false
 	if pos >= 4 then
 		data.Pity = 0
 	else
 		data.Pity = (data.Pity or 0) + 1
 		if data.Pity >= pityCatches(data) then
-			pos, data.Pity = 4, 0
+			pos, data.Pity, pityHit = 4, 0, true
 		end
 	end
 	local bottom = unlockedTiers(data) - #Config.WindowWeights
-	return Config.Rarities[bottom + pos].Name
+	return Config.Rarities[bottom + pos].Name, pityHit
 end
 
 local function cometSize(rarityName: string): Vector3
@@ -903,7 +945,8 @@ function pickUp(player: Player, comet: Part)
 			local data = profile.Data
 			local rolls = meteorRolls[comet]
 			meteorRolls[comet] = nil
-			local rarityName = rollRarity(data, playerLuck(data, comet:GetAttribute("Luck") or 1), rolls and rolls[player])
+			local rarityName, pityHit = rollRarity(data, playerLuck(data, comet:GetAttribute("Luck") or 1), rolls and rolls[player])
+			funnel(player, 2, "First pickup")
 			-- Telescope: +3% per level to bump it one more tier (never past what you've unlocked)
 			local idx = Config.RarityIndex(rarityName)
 			local tele = upLevel(data, "Telescope")
@@ -915,8 +958,15 @@ function pickUp(player: Player, comet: Part)
 			retintComet(comet, rarityName)
 			bountyProgress(player, "Catch")
 			Fx:FireClient(player, "Pickup", comet.Position, comet.Color)
-			if bumped then
+			local goodTier = Config.Rarities[unlockedTiers(data) - #Config.WindowWeights + 4].Name
+			if pityHit then
+				Notify:FireClient(player, ("Guaranteed %s+ after a dry streak: it's a %s comet!"):format(goodTier, string.upper(rarityName)), "Good")
+			elseif bumped then
 				Notify:FireClient(player, ("Telescope boost! It's a %s comet!"):format(string.upper(rarityName)), "Good")
+			elseif (data.Pity or 0) > 0 and pityCatches(data) - data.Pity <= 3 then
+				-- visible pity: the last few grabs before the guarantee count down
+				local left = pityCatches(data) - data.Pity
+				Notify:FireClient(player, ("%s+ guaranteed within %d grab%s"):format(goodTier, left, left == 1 and "" or "s"))
 			elseif idx >= 3 then
 				Notify:FireClient(player, ("It's a %s comet!"):format(string.upper(rarityName)), "Good")
 			end
@@ -1247,7 +1297,9 @@ local function deposit(player: Player)
 	local stolenFrom = comet:GetAttribute("StolenFrom")
 	comet:Destroy()
 
-	local message = storeComet(player, rarityName) .. ringOnDeposit(player) .. heistBonus(player, stolenFrom, rarityName)
+	local heist = heistBonus(player, stolenFrom, rarityName)
+	local message = storeComet(player, rarityName) .. ringOnDeposit(player) .. heist
+	funnel(player, 3, "First deposit")
 	bountyProgress(player, "Deliver")
 	if Config.RarityIndex(rarityName) >= 3 then
 		bountyProgress(player, "Rare")
@@ -1263,6 +1315,11 @@ local function deposit(player: Player)
 	if Config.RarityIndex(rarityName) >= 4 then
 		local article = string.find(rarityName, "^[AEIOU]") and "an" or "a"
 		notifyAll(("%s brought home %s %s comet!"):format(player.DisplayName, article, string.upper(rarityName)), "Big")
+	end
+	-- A moment worth sharing (Epic-or-better for you, or a heist): the client may offer an invite
+	local profile = PlayerData.Get(player)
+	if heist ~= "" or (profile and Config.RarityIndex(rarityName) - (unlockedTiers(profile.Data) - #Config.WindowWeights) >= 4) then
+		Fx:FireClient(player, "InviteMoment")
 	end
 end
 
@@ -2277,7 +2334,7 @@ local function onBonk(player: Player)
 
 	if carrying[best] then
 		dropComet(best)
-		Notify:FireClient(best, ("%s bonked you and you dropped your comet!"):format(player.DisplayName), "Bad")
+		Notify:FireClient(best, ("%s bonked you! Your comet is on the ground: grab it back!"):format(player.DisplayName), "Bad")
 		Notify:FireClient(player, "BONK! They dropped it. Grab it!", "Good")
 		bountyProgress(player, "Bonk")
 		track(best, "LostToBonk")
@@ -2544,6 +2601,7 @@ local function tryBuy(player: Player, cost: number): boolean
 		return false
 	end
 	profile.Data.Stardust -= cost
+	funnel(player, 5, "First purchase")
 	return true
 end
 
@@ -2578,6 +2636,7 @@ local function doRebirth(player: Player, data)
 	end
 	Fx:FireClient(player, "Shower")
 	notifyAll(("%s REBIRTHED! Rebirth %d"):format(player.DisplayName, data.Rebirths), "Big")
+	track(player, "Rebirth", data.Rebirths)
 	Notify:FireClient(player, ("+%d Star Cores! Spend them in the Rebirth Shop."):format(Config.StarCoresFor(data.Rebirths)), "Good")
 	task.spawn(PlayerData.Save, player)
 end
@@ -2693,7 +2752,7 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 			end
 		end
 	elseif action == "SetSetting" then
-		if (arg == "HighDetail" or arg == "Sfx") and type(arg2) == "boolean" then
+		if (arg == "HighDetail" or arg == "Sfx" or arg == "Shake") and type(arg2) == "boolean" then
 			data.Settings = data.Settings or {}
 			data.Settings[arg] = arg2
 		elseif (arg == "MasterVolume" or arg == "GameVolume" or arg == "MusicVolume") and type(arg2) == "number" and arg2 == arg2 then
@@ -2771,6 +2830,7 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 		end
 	elseif action == "TutorialDone" then
 		data.TutorialDone = true
+		funnel(player, 4, "Tutorial done")
 	elseif action == "ScopeMark" then
 		scopeMarkRequest(player, arg)
 	end
@@ -3133,6 +3193,9 @@ local function onPlayerAdded(player: Player)
 		end
 	end
 
+	funnel(player, 1, "Joined")
+	joinedAt[player] = os.clock()
+
 	-- Keep the camera close enough to read the action (set per player, not in game settings)
 	player.CameraMaxZoomDistance = 80 -- the 180-stud lots need a little more room
 
@@ -3179,6 +3242,10 @@ local function onPlayerRemoving(player: Player)
 		track(player, "QuitAfterLoss", math.floor(os.clock() - lastLoss[player]))
 	end
 	lastLoss[player] = nil
+	if joinedAt[player] then
+		track(player, "SessionEnd", math.floor((os.clock() - joinedAt[player]) / 60))
+		joinedAt[player] = nil
+	end
 
 	local plot = playerPlot[player]
 	if plot then

@@ -25,6 +25,7 @@ local masterVolume = Config.Audio.DefaultMasterVolume
 local gameVolume = Config.Audio.DefaultGameVolume
 local musicVolume = Config.Audio.DefaultMusicVolume
 local highDetailOn = true
+local shakeOn = true -- Settings > Screen Shake (reduced motion when off)
 
 local function serverNow(): number
 	return Workspace:GetServerTimeNow()
@@ -86,6 +87,9 @@ end
 applyMusicVolume()
 
 local function shake(strength: number, duration: number)
+	if not shakeOn then
+		return
+	end
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if not humanoid then
@@ -447,6 +451,25 @@ end
 
 local openWindow: Frame? = nil
 
+-- Dim backdrop behind any open window, so the window is the focus (clicks still reach the world)
+local scrim = Instance.new("Frame")
+scrim.Name = "Scrim"
+scrim.Size = UDim2.new(1, 0, 1, 200)
+scrim.Position = UDim2.fromOffset(0, -100)
+scrim.BackgroundColor3 = Color3.new(0, 0, 0)
+scrim.BackgroundTransparency = 0.55
+scrim.Visible = false
+scrim.ZIndex = 4
+scrim.Parent = screen
+local windows = {}
+local function updateScrim()
+	local any = false
+	for _, w in windows do
+		any = any or w.Visible
+	end
+	scrim.Visible = any
+end
+
 local function makeWindow(title: string, height: number): (Frame, Frame)
 	local win = Instance.new("Frame")
 	win.Size = UDim2.fromOffset(420, height)
@@ -460,6 +483,8 @@ local function makeWindow(title: string, height: number): (Frame, Frame)
 	stroke(win, COLORS.Gold, 3)
 
 	win:SetAttribute("BaseHeight", height)
+	table.insert(windows, win)
+	win:GetPropertyChangedSignal("Visible"):Connect(updateScrim)
 
 	local titleLabel = label(win, title, UDim2.new(1, -80, 0, 40), UDim2.fromOffset(16, 10), COLORS.Gold)
 	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -522,6 +547,16 @@ shopLayout.Padding = UDim.new(0, 8)
 shopLayout.SortOrder = Enum.SortOrder.LayoutOrder
 shopLayout.Parent = shopScroll
 
+-- Paid random items policy: the Lucky Shower boosts random odds, so it's hidden for players
+-- whose policy restricts paid random items (and if the check fails)
+local paidRandomAllowed = false
+task.spawn(function()
+	local ok, info = pcall(function()
+		return game:GetService("PolicyService"):GetPolicyInfoForPlayerAsync(player)
+	end)
+	paidRandomAllowed = ok and info ~= nil and info.ArePaidRandomItemsRestricted == false
+end)
+
 local function promptProduct(key: string)
 	local product = Config.Products[key]
 	if not product or product.Id == 0 then
@@ -534,6 +569,10 @@ local function promptProduct(key: string)
 	end)
 	if ok and info and info.IsForSale == false then
 		toast(("%s isn't on sale yet. Coming soon!"):format(product.Name), "Bad")
+		return
+	end
+	if key == "LuckyShower" and not paidRandomAllowed then
+		toast("Lucky Shower isn't available in your region.", "Bad")
 		return
 	end
 	MarketplaceService:PromptProductPurchase(player, product.Id)
@@ -560,11 +599,29 @@ for order, key in Config.ShopOrder do
 	buy.MouseButton1Click:Connect(function()
 		promptProduct(key)
 	end)
+	if key == "LuckyShower" then
+		-- the real odds for this player, before buying (server keeps them current)
+		card.Size = UDim2.new(1, -10, 0, 184)
+		local head = label(card, "Your odds per meteor: normal -> shower (plus the pity guarantee)", UDim2.new(1, -20, 0, 16), UDim2.fromOffset(10, 70), COLORS.Gold)
+		head.TextXAlignment = Enum.TextXAlignment.Left
+		local odds = label(card, "", UDim2.new(1, -20, 0, 90), UDim2.fromOffset(10, 88), COLORS.Text)
+		odds.TextXAlignment = Enum.TextXAlignment.Left
+		odds.TextYAlignment = Enum.TextYAlignment.Top
+		local cap = Instance.new("UITextSizeConstraint")
+		cap.MaxTextSize = 14
+		cap.Parent = odds
+		local function paintOdds()
+			odds.Text = player:GetAttribute("ShowerOdds") or ""
+		end
+		player:GetAttributeChangedSignal("ShowerOdds"):Connect(paintOdds)
+		paintOdds()
+	end
 	shopCards[key] = card
 end
 
 local function openShop()
 	shopCards.StarterPack.Visible = not player:GetAttribute("StarterPackBought")
+	shopCards.LuckyShower.Visible = paidRandomAllowed
 	showWindow(shopWindow)
 end
 
@@ -940,7 +997,7 @@ end
 -------------------------------------------------------------------------------
 
 local UserInputService = game:GetService("UserInputService")
-local settingsWindow, settingsBody = makeWindow("Settings", 376)
+local settingsWindow, settingsBody = makeWindow("Settings", 440)
 
 local function defaultHighDetail(): boolean
 	-- Touch-only devices (phones, most tablets) start with High Detail off
@@ -1119,6 +1176,13 @@ end, function(v, done)
 	end
 end)
 
+local paintShake = toggleRow(304, "Screen Shake", "Camera shake on impacts, bonks and alarms", function()
+	return shakeOn
+end, function(v)
+	shakeOn = v
+	Request:FireServer("SetSetting", "Shake", v)
+end)
+
 -- Apply the saved settings once the server has loaded them (else the device default)
 task.spawn(function()
 	while (player:GetAttribute("PlotIndex") or 0) == 0 do
@@ -1145,7 +1209,9 @@ task.spawn(function()
 	if type(savedMusic) == "number" then
 		musicVolume = savedMusic
 	end
+	shakeOn = player:GetAttribute("Set_Shake") ~= false
 	applyMusicVolume()
+	paintShake()
 	paintHighDetail()
 	paintMasterVolume()
 	paintGameVolume()
@@ -1602,12 +1668,38 @@ Notify.OnClientEvent:Connect(function(text: string, kind: string?)
 	if kind == "NotEnough" then
 		misses += 1
 		if misses % Config.MissesBeforeShop == 0 then
-			openShop() -- third miss opens the shop directly
+			-- a pointer, not a forced pop-up (Roblox: no pushy offers)
+			toast("Bounties and bigger comets speed things up. Boosts are in the Shop (+).")
 		end
 	elseif kind == "Bad" then
 		play("Alarm")
 	end
 end)
+
+-- After a moment worth sharing (Epic+ deposit or a heist), offer an invite once per session:
+-- a small button for 10 s, never a forced prompt
+local inviteShown = false
+local function showInvite()
+	if inviteShown then
+		return
+	end
+	local SocialService = game:GetService("SocialService")
+	local ok, can = pcall(SocialService.CanSendGameInviteAsync, SocialService, player)
+	if not (ok and can) then
+		return
+	end
+	inviteShown = true
+	local b = button(screen, "Nice catch! Invite a friend", UDim2.fromOffset(300, 44), UDim2.new(0.5, -150, 0, 70), COLORS.Robux)
+	b.MouseButton1Click:Connect(function()
+		b:Destroy()
+		pcall(SocialService.PromptGameInvite, SocialService, player)
+	end)
+	task.delay(10, function()
+		if b.Parent then
+			b:Destroy()
+		end
+	end)
+end
 
 local lastAlarm = -math.huge
 Fx.OnClientEvent:Connect(function(kind: string, position: any, color: Color3?)
@@ -1633,6 +1725,8 @@ Fx.OnClientEvent:Connect(function(kind: string, position: any, color: Color3?)
 			play("Impact")
 			shake(math.clamp(2.5 - dist / 50, 0.3, 2.5), 0.35)
 		end
+	elseif kind == "InviteMoment" then
+		showInvite()
 	elseif kind == "Pickup" then
 		play("Pickup")
 		shake(0.3, 0.15)
