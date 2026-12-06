@@ -22,6 +22,8 @@ local Signal = require(ReplicatedStorage.Shared:WaitForChild("Signal"))
 local Events = Signal.Bus()
 -- fn(player, rarityName, stolenFrom) -> (note?, shareMoment?), run in order before the comet is stored
 local depositHooks = {}
+-- fn(player, data): systems set their own player attributes; run at the end of every refresh
+local attributeProviders = {}
 
 local Map = MapBuilder.Build()
 require(script.Parent:WaitForChild("Leaderboards")).Start(Map.Hub and Map.Hub.BoardSlots)
@@ -408,6 +410,9 @@ local function refreshAttributes(player: Player)
 	local stardust = leaderstats and leaderstats:FindFirstChild("Stardust")
 	if stardust then
 		(stardust :: NumberValue).Value = math.floor(data.Stardust)
+	end
+	for _, provide in attributeProviders do
+		provide(player, data)
 	end
 end
 
@@ -1999,6 +2004,10 @@ end
 -- Show an item on your base for 10 seconds without buying it
 local previewTokens = {}
 local previewOverrides = {} -- [Player] = { [category] = key } while previews are showing
+Events.PlayerRemoving:Connect(function(player)
+	previewTokens[player] = nil
+	previewOverrides[player] = nil
+end)
 local function previewCosmetic(player: Player, category: string, key: string)
 	if category == "Trail" or category == "Bonker" or category == "Title" then
 		Notify:FireClient(player, "That one can't be previewed yet. Check the description!")
@@ -2439,6 +2448,9 @@ local function buyStage(player: Player, stage)
 end
 
 local buttonDebounce = {}
+Events.PlayerRemoving:Connect(function(player)
+	buttonDebounce[player] = nil
+end)
 local plotExtras = {} -- [plotIndex] = { Buttons = { button }, Plinths = { [rarity] = plinth } }
 
 local function textLabel(parent: Instance, font: Enum.Font): TextLabel
@@ -2902,6 +2914,17 @@ local ctx = {
 	Carrying = carrying,
 	Stations = stations,
 	DepositHooks = depositHooks,
+	AttributeProviders = attributeProviders,
+	AddStardust = addStardust,
+	TryBuy = tryBuy,
+	Funnel = funnel,
+	BountyProgress = bountyProgress,
+	UnlockedTiers = unlockedTiers,
+	Researched = researched,
+	PerkLevel = perkLevel,
+	ObservatoryLevel = observatoryLevel,
+	RenderBase = renderBase,
+	PlayerPlot = playerPlot,
 }
 
 local systems = {}
