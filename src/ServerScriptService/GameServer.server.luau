@@ -1024,6 +1024,7 @@ function pickUp(player: Player, comet: Part)
 			end
 			retintComet(comet, rarityName)
 			bountyProgress(player, "Catch")
+			bumpStat(data, "Caught")
 			Fx:FireClient(player, "Pickup", comet.Position, comet.Color)
 			local goodTier = Config.Rarities[unlockedTiers(data) - #Config.WindowWeights + 4].Name
 			if pityHit then
@@ -2928,6 +2929,7 @@ local ctx = {
 	IncomeRate = incomeRate,
 	Earn = earn,
 	BumpStat = bumpStat,
+	StatValue = statValue,
 	Record = record,
 	UpLevel = upLevel,
 	IsShielded = isShielded,

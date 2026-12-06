@@ -66,6 +66,8 @@ local function defaultData()
 		SpeedBoostUntil = 0,    -- unix time
 		SpeedBoostAmount = 0,
 		Receipts = {},          -- [purchaseId] = unix time, so a purchase is never granted twice
+		StarTokens = 0,         -- earn-only currency (weekly set), for crates
+		Weekly = { Week = 0, Base = {}, Done = false }, -- Config.Weekly: stats at the week's start
 	}
 end
 

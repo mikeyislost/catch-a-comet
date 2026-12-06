@@ -37,7 +37,7 @@ end
 local toggleButton = Instance.new("TextButton")
 toggleButton.Name = "AdminToggle"
 toggleButton.Size = UDim2.fromOffset(64, 26)
-toggleButton.Position = UDim2.new(0, 8, 0, 220) -- under the Stardust and Bounties panels
+toggleButton.Position = UDim2.new(0, 8, 0, 252) -- under the Stardust and Bounties panels
 toggleButton.BackgroundColor3 = ACCENT
 toggleButton.TextColor3 = DARK
 toggleButton.Font = Enum.Font.GothamBlack

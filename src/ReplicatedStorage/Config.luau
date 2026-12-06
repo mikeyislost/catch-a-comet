@@ -249,12 +249,14 @@ Config.Cosmetics = {
 		{ Key = "White", Name = "White", Price = 500, Color = RGB(255, 255, 255) },
 		{ Key = "Red", Name = "Red", Price = 500, Color = RGB(255, 60, 60) },
 		{ Key = "Aurora", Name = "Aurora", Earn = { "DaysPlayed", 3 }, Desc = "Earned: play on 3 different days", Color = RGB(120, 255, 200) },
+		{ Key = "Ember", Name = "Ember", Earn = { "WeeklySets", 1 }, Desc = "Earned: finish a weekly set", Color = RGB(255, 110, 40) },
 	},
 	Pad = {
 		{ Key = "Metal", Name = "Metal", Price = 0, Desc = "Standard pads" },
 		{ Key = "CrystalPad", Name = "Crystal", Price = 3000, Color = RGB(120, 230, 255), Material = Enum.Material.Neon, Transparency = 0.3 },
 		{ Key = "Holo", Name = "Hologram", Price = 6000, Color = RGB(120, 255, 220), Material = Enum.Material.ForceField },
 		{ Key = "GoldPad", Name = "Gold", Price = 15000, Color = RGB(255, 200, 60), Material = Enum.Material.Foil },
+		{ Key = "FrostPad", Name = "Frost", Earn = { "WeeklySets", 3 }, Desc = "Earned: finish 3 weekly sets", Color = RGB(180, 230, 255), Material = Enum.Material.Ice },
 		{ Key = "TeamPad", Name = "Team Spirit", Earn = { "Scanners", 5 }, Desc = "Earned: help fill 5 Shower Scanners", Color = RGB(255, 170, 60), Material = Enum.Material.ForceField },
 	},
 	Portal = {
@@ -270,6 +272,7 @@ Config.Cosmetics = {
 		{ Key = "Cyan", Name = "Cyan", Price = 1000, Color = RGB(0, 230, 255) },
 		{ Key = "Pink", Name = "Pink", Price = 1000, Color = RGB(255, 90, 200) },
 		{ Key = "Starlight", Name = "Starlight", Earn = { "DaysPlayed", 5 }, Desc = "Earned: play on 5 different days", Color = RGB(200, 220, 255) },
+		{ Key = "Nebula", Name = "Nebula", Earn = { "WeeklySets", 2 }, Desc = "Earned: finish 2 weekly sets", Color = RGB(170, 110, 255) },
 	},
 	Trail = {
 		{ Key = "None", Name = "None", Price = 0, Desc = "No trail while carrying" },
@@ -302,6 +305,7 @@ Config.Cosmetics = {
 		{ Key = "TeamPlayer", Name = "Team Player", Earn = { "Scanners", 10 }, Desc = "Help fill 10 Shower Scanners", Color = RGB(255, 170, 60) },
 		{ Key = "Regular", Name = "Regular", Earn = { "DaysPlayed", 7 }, Desc = "Play on 7 different days", Color = RGB(200, 220, 255) },
 		{ Key = "Veteran", Name = "Veteran", Earn = { "DaysPlayed", 30 }, Desc = "Play on 30 different days", Color = RGB(255, 230, 140) },
+		{ Key = "CometHunter", Name = "Comet Hunter", Earn = { "WeeklySets", 4 }, Desc = "Finish 4 weekly sets", Color = RGB(255, 150, 60) },
 	},
 }
 
@@ -417,6 +421,19 @@ function Config.GetBounty(kind: string)
 	return nil
 end
 Config.BountyMinStardust = 150
+
+-- Weekly set: 5 bigger goals, counted from Monday 00:00 UTC. Finishing all 5 pays Star Tokens
+-- (for crates later) and counts toward the WeeklySets cosmetics. Missing a week costs nothing.
+Config.Weekly = {
+	Tokens = 50,
+	Tasks = {
+		{ Stat = "Delivered", Goal = 60, Text = "Bring %d comets home" },
+		{ Stat = "Caught", Goal = 100, Text = "Catch %d comets" },
+		{ Stat = "EpicHome", Goal = 3, Text = "Bring home %d Epic+" },
+		{ Stat = "Scanners", Goal = 3, Text = "Fill %d Shower Scanners" },
+		{ Stat = "DaysPlayed", Goal = 3, Text = "Play on %d days" },
+	},
+}
 
 -- Daily reward: claimed on join once per UTC day. Coming back the next day raises the streak
 -- (1-7, then starts over); missing a day resets it. Pays Seconds of income (at least

@@ -297,6 +297,8 @@ Commands.ResetOwnSave = function(admin, t, args)
 	data.TutorialDone = false
 	data.Cosmetics = { Owned = {}, Equipped = {} }
 	data.Stats = {}
+	data.Weekly = { Week = 0, Base = {}, Done = false }
+	data.StarTokens = 0
 	data.PendingOffline = 0 -- the real save's offline earnings would leak into the test run
 	data.DeepVault = {}
 	data.DeepVaultPaid = 0
