@@ -161,7 +161,7 @@ end
 -- unless Costs[level + 1] sets it (Phase 4 pacing fixes from the economy sim, 2026-12-05).
 
 Config.Upgrades = {
-	{ Key = "Telescope", Name = "Telescope", Max = 10, Base = 400, Growth = 1.9, Desc = "+3% chance per level to upgrade a comet's rarity when you grab it" },
+	{ Key = "Telescope", Name = "Telescope", Max = 10, Base = 400, Growth = 1.9, Desc = "+3% chance per level to upgrade a comet's rarity when you grab it. Lv 10: a beam shows your best meteors before they land" },
 	{ Key = "Refinery", Name = "Stardust Refinery", Max = 10, Base = 600, Growth = 2.0, Costs = { [9] = 120400, [10] = 183200 }, Desc = "+10% income per level" },
 	{ Key = "Tractor", Name = "Tractor Beam", Max = 5, Base = 500, Growth = 2.4, Desc = "Carry comets faster: +5% carry speed per level" },
 	{ Key = "ShieldGen", Name = "Shield Generator", Max = 5, Base = 800, Growth = 2.5, Desc = "Free shield lasts +10s and recharges 15s faster per level" },

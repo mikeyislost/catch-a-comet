@@ -1396,12 +1396,12 @@ end
 -------------------------------------------------------------------------------
 
 local scopeWindow, scopeBody = makeWindow("Star Scope", 520)
-local scopeStatus = label(scopeBody, "", UDim2.new(1, 0, 0, 52), UDim2.fromOffset(0, 0), COLORS.Muted)
+local scopeStatus = label(scopeBody, "", UDim2.new(1, 0, 0, 70), UDim2.fromOffset(0, 0), COLORS.Muted)
 scopeStatus.TextWrapped = true
 scopeStatus.TextXAlignment = Enum.TextXAlignment.Left
 local scopeList = Instance.new("ScrollingFrame")
-scopeList.Size = UDim2.new(1, 0, 1, -60)
-scopeList.Position = UDim2.fromOffset(0, 60)
+scopeList.Size = UDim2.new(1, 0, 1, -78)
+scopeList.Position = UDim2.fromOffset(0, 78)
 scopeList.BackgroundTransparency = 1
 scopeList.ScrollBarThickness = 6
 scopeList.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -1452,6 +1452,8 @@ local function openScope(rivals, status)
 			end
 		end)
 	end
+	local rec = status.Record
+	scopeStatus.Text ..= ("\nYour record: %d heists, %d steals, %d recovered, robbed %d times"):format(rec.Heists or 0, rec.Steals or 0, rec.Recovered or 0, rec.Robbed or 0)
 	showWindow(scopeWindow)
 end
 

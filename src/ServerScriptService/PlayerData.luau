@@ -53,6 +53,7 @@ local function defaultData()
 		StarterPackBought = false,
 		TutorialDone = false,
 		ShieldUntil = 0,        -- unix time (paid shield)
+		PvP = {},               -- lifetime record: Steals, Heists, Recovered, Robbed
 		GraceLeft = Config.NewcomerGrace, -- seconds of newcomer protection left (counts down while online)
 		SpeedBoostUntil = 0,    -- unix time
 		SpeedBoostAmount = 0,

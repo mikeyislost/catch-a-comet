@@ -65,6 +65,14 @@ local function track(player: Player, event: string, value: number?, field: strin
 	pcall(AnalyticsService.LogCustomEvent, AnalyticsService, player, event, value or 1,
 		field and { [Enum.AnalyticsCustomFieldKeys.CustomField01.Name] = field } or nil)
 end
+-- Lifetime PvP record (shown in the Star Scope)
+local function record(player: Player, key: string)
+	local profile = PlayerData.Get(player)
+	if profile then
+		profile.Data.PvP = profile.Data.PvP or {}
+		profile.Data.PvP[key] = (profile.Data.PvP[key] or 0) + 1
+	end
+end
 local lastLoss = {} -- [Player] = os.clock() of their last stolen/bonked comet (quit-after-loss)
 local stealPairs = {} -- ["thiefId>victimId"] = steals this server (repeat victims)
 
@@ -489,8 +497,8 @@ local function rollWindowPos(luck: number): number
 end
 
 -- A player's luck for one meteor: the meteor's own luck, plus Uplink and Lucky Sky
-local function playerLuck(data, comet: Part): number
-	return ((comet:GetAttribute("Luck") or 1) + Config.UplinkLuckPerLevel * upLevel(data, "Uplink")) * (1 + 0.05 * perkLevel(data, "LuckySky"))
+local function playerLuck(data, luck: number): number
+	return (luck + Config.UplinkLuckPerLevel * upLevel(data, "Uplink")) * (1 + 0.05 * perkLevel(data, "LuckySky"))
 end
 
 -- Rolls a rarity from this player's own 6-tier window (rebirths and research slide it up),
@@ -787,6 +795,20 @@ local function spawnComet(luck: number, ignoreCap: boolean?, forcedRarity: strin
 		{ Transparency = 0.8 }
 	):Play()
 
+	-- Each player's roll is made now, so Telescope 10 can show the good ones before they land
+	local rolls = {}
+	if not forcedRarity then
+		for player, profile in PlayerData.All() do
+			if player.Parent then
+				local data = profile.Data
+				rolls[player] = rollWindowPos(playerLuck(data, meteorLuck))
+				if rolls[player] >= 4 and upLevel(data, "Telescope") >= 10 then
+					Fx:FireClient(player, "Uplink", target, Config.Rarities[unlockedTiers(data) - #Config.WindowWeights + rolls[player]].Color)
+				end
+			end
+		end
+	end
+
 	task.delay(Config.LandingWarning - 0.6, function()
 		local comet = forcedRarity and makeComet(forcedRarity) or makeMeteor(lucky)
 		comet:SetAttribute("Luck", meteorLuck)
@@ -812,11 +834,10 @@ local function spawnComet(luck: number, ignoreCap: boolean?, forcedRarity: strin
 		if not forcedRarity then
 			-- Hint: every player gets a faint tint of the rarity this meteor would be for them
 			-- (only they see it). Pity and the Telescope can still lift it at pickup.
-			local rolls = {}
 			for player, profile in PlayerData.All() do
 				if player.Parent then
 					local data = profile.Data
-					rolls[player] = rollWindowPos(playerLuck(data, comet))
+					rolls[player] = rolls[player] or rollWindowPos(playerLuck(data, meteorLuck))
 					local bottom = unlockedTiers(data) - #Config.WindowWeights
 					Fx:FireClient(player, "MeteorHint", comet, Config.Rarities[bottom + rolls[player]].Color)
 				end
@@ -882,7 +903,7 @@ function pickUp(player: Player, comet: Part)
 			local data = profile.Data
 			local rolls = meteorRolls[comet]
 			meteorRolls[comet] = nil
-			local rarityName = rollRarity(data, playerLuck(data, comet), rolls and rolls[player])
+			local rarityName = rollRarity(data, playerLuck(data, comet:GetAttribute("Luck") or 1), rolls and rolls[player])
 			-- Telescope: +3% per level to bump it one more tier (never past what you've unlocked)
 			local idx = Config.RarityIndex(rarityName)
 			local tele = upLevel(data, "Telescope")
@@ -1149,6 +1170,7 @@ local function useScope(player: Player)
 		MarkLeft = mark and math.max(0, mark.Until - now()) or 0,
 		ReadyIn = math.max(0, (scopeReady[player] or 0) - now()),
 		HeistSeconds = heistSeconds(profile.Data),
+		Record = profile.Data.PvP or {},
 	})
 end
 
@@ -1207,6 +1229,7 @@ local function heistBonus(player: Player, stolenFrom: number?, rarityName: strin
 	local bonus = Config.GetRarity(rarityName).Rate * heistSeconds(profile.Data) * mult
 	earn(profile.Data, bonus)
 	track(player, "Heist", math.floor(mult * 10) / 10)
+	record(player, "Heists")
 	clearMark(player)
 	if mark.Target.Parent then
 		Notify:FireClient(mark.Target, ("%s pulled off a heist on your base."):format(player.DisplayName), "Bad")
@@ -1518,6 +1541,8 @@ local function trySteal(thief: Player, owner: Player, padIndex: number, expected
 	end
 	bountyProgress(thief, "Steal")
 	track(thief, "StealSuccess", 1, expected)
+	record(thief, "Steals")
+	record(owner, "Robbed")
 	track(owner, "CometStolen", 1, expected)
 	lastLoss[owner] = os.clock()
 	local pair = thief.UserId .. ">" .. owner.UserId
@@ -2246,6 +2271,7 @@ local function onBonk(player: Player)
 		Notify:FireClient(player, "BONK! Your comet flew back home.", "Good")
 		bountyProgress(player, "Bonk")
 		track(player, "RevengeBonk")
+		record(player, "Recovered")
 		return
 	end
 
