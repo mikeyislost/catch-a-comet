@@ -212,7 +212,7 @@ end
 
 local function isShielded(player: Player): boolean
 	local profile = PlayerData.Get(player)
-	if profile and profile.Data.ShieldUntil > now() then
+	if profile and (profile.Data.ShieldUntil > now() or (profile.Data.GraceLeft or 0) > 0) then
 		return true
 	end
 	return (freeShieldUntil[player] or 0) > now()
@@ -263,7 +263,7 @@ local function refreshAttributes(player: Player)
 	player:SetAttribute("SpeedLevel", data.SpeedLevel)
 	player:SetAttribute("Pads", data.Pads)
 	player:SetAttribute("CometCount", #data.Comets)
-	player:SetAttribute("ShieldUntil", math.max(data.ShieldUntil, freeShieldUntil[player] or 0))
+	player:SetAttribute("ShieldUntil", math.max(data.ShieldUntil, freeShieldUntil[player] or 0, (data.GraceLeft or 0) > 0 and now() + data.GraceLeft or 0))
 	player:SetAttribute("FreeShieldReadyAt", freeShieldReady[player] or 0)
 	player:SetAttribute("StarterPackBought", data.StarterPackBought)
 	player:SetAttribute("TutorialDone", data.TutorialDone)
@@ -1095,6 +1095,7 @@ end)
 -- Star Scope (the Dome, B11): mark a rival base; a heist on it pays a bonus. Config.StarScope
 local scopeMark = {} -- [Player] = { Target = Player, Until = unix time }
 local scopeReady = {} -- [Player] = unix time
+local scopeLast = {} -- [Player] = UserId of the last base they marked (no marking it twice in a row)
 
 local function heistSeconds(data): number
 	return Config.StarScope.HeistSeconds + Config.StarScope.PerTelescope * math.max(0, upLevel(data, "Telescope") - 8)
@@ -1125,7 +1126,7 @@ local function useScope(player: Player)
 	for _, other in Players:GetPlayers() do
 		local p = other ~= player and PlayerData.Get(other)
 		if p then
-			table.insert(rivals, { Id = other.UserId, Name = other.DisplayName, Best = bestComet(p.Data), Count = #p.Data.Comets, Shielded = isShielded(other) })
+			table.insert(rivals, { Id = other.UserId, Name = other.DisplayName, Best = bestComet(p.Data), Count = #p.Data.Comets, Shielded = isShielded(other), New = (p.Data.GraceLeft or 0) > 0, Last = scopeLast[player] == other.UserId })
 		end
 	end
 	local mark = scopeMark[player]
@@ -1156,10 +1157,15 @@ local function scopeMarkRequest(player: Player, targetId: unknown)
 		Notify:FireClient(player, "Their pads are empty. Nothing to steal!", "Bad")
 		return
 	end
+	if scopeLast[player] == target.UserId then
+		Notify:FireClient(player, ("You marked %s last time. Pick a different base!"):format(target.DisplayName), "Bad")
+		return
+	end
 	if isShielded(target) then
 		Notify:FireClient(player, "Their shield is up. Pick another base!", "Bad")
 		return
 	end
+	scopeLast[player] = target.UserId
 	local mark = { Target = target, Until = now() + Config.StarScope.MarkSeconds }
 	scopeMark[player] = mark
 	scopeReady[player] = now() + Config.StarScope.Cooldown
@@ -1444,7 +1450,8 @@ local function trySteal(thief: Player, owner: Player, padIndex: number, expected
 		return
 	end
 	if isShielded(owner) then
-		reject("shielded", "Their shield is up! Come back later.")
+		local grace = PlayerData.Get(owner) and PlayerData.Get(owner).Data.GraceLeft or 0
+		reject("shielded", grace > 0 and ("They're new here: protected for another %d min."):format(math.ceil(grace / 60)) or "Their shield is up! Come back later.")
 		return
 	end
 	if not getRoot(thief) then
@@ -1481,6 +1488,11 @@ local function trySteal(thief: Player, owner: Player, padIndex: number, expected
 	Notify:FireClient(owner, ("%s stole your %s comet! Bonk them before they get home!"):format(thief.DisplayName, expected), "Bad")
 	Fx:FireClient(owner, "Alarm")
 	Notify:FireClient(thief, "Run! Get it home before they bonk you!", "Good")
+	local thiefProfile = PlayerData.Get(thief)
+	if thiefProfile and (thiefProfile.Data.GraceLeft or 0) > 0 then
+		thiefProfile.Data.GraceLeft = 0
+		Notify:FireClient(thief, "You stole, so your newcomer shield is down.", "Bad")
+	end
 	bountyProgress(thief, "Steal")
 end
 
@@ -3116,6 +3128,7 @@ local function onPlayerRemoving(player: Player)
 	ringChain[player] = nil
 	scopeMark[player] = nil
 	scopeReady[player] = nil
+	scopeLast[player] = nil
 
 	PlayerData.Release(player)
 	-- the last other player left: PvP bounties swap for ones that can be done alone (after a
@@ -3189,6 +3202,12 @@ task.spawn(function()
 		for player, profile in PlayerData.All() do
 			if player.Parent and playerPlot[player] then
 				earn(profile.Data, incomeRate(profile.Data))
+				if (profile.Data.GraceLeft or 0) > 0 then
+					profile.Data.GraceLeft -= 1
+					if profile.Data.GraceLeft <= 0 then
+						Notify:FireClient(player, "Your newcomer shield is down: others can steal from you now. Use the Shield button to protect your base!", "Bad")
+					end
+				end
 				applySpeed(player)
 				refreshAttributes(player)
 				playerPlot[player].Shield.Transparency = isShielded(player) and 0.4 or 1

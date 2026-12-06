@@ -299,6 +299,7 @@ Commands.ResetOwnSave = function(admin, t, args)
 	data.PendingOffline = 0 -- the real save's offline earnings would leak into the test run
 	data.DeepVault = {}
 	data.DeepVaultPaid = 0
+	data.GraceLeft = Config.NewcomerGrace -- a fresh start is a newcomer
 	return true, "Fresh start for this session. Your real save is untouched (saving is off)."
 end
 

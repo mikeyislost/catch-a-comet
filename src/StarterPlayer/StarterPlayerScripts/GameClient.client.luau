@@ -1442,8 +1442,8 @@ local function openScope(rivals, status)
 		local best = r.Best and Config.GetRarity(r.Best)
 		local info = label(card, best and ("Best: %s  (%d comets)"):format(r.Best, r.Count) or "No comets", UDim2.new(1, -140, 0, 26), UDim2.fromOffset(10, 38), best and best.Color or COLORS.Muted)
 		info.TextXAlignment = Enum.TextXAlignment.Left
-		local can = r.Best and not r.Shielded and status.ReadyIn <= 0
-		local b = button(card, r.Shielded and "SHIELDED" or "MARK", UDim2.fromOffset(120, 54), UDim2.new(1, -128, 0, 8), can and COLORS.Bad or COLORS.Muted)
+		local can = r.Best and not r.Shielded and not r.Last and status.ReadyIn <= 0
+		local b = button(card, r.New and "NEW PLAYER" or r.Shielded and "SHIELDED" or r.Last and "MARKED LAST" or "MARK", UDim2.fromOffset(120, 54), UDim2.new(1, -128, 0, 8), can and COLORS.Bad or COLORS.Muted)
 		b.MouseButton1Click:Connect(function()
 			if can then
 				Request:FireServer("ScopeMark", r.Id)

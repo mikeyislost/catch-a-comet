@@ -486,6 +486,10 @@ Config.OrbitalRing = {
 -- glow red; you get a red pillar over their base. Steal from them and get it home while the mark
 -- lasts for a heist bonus of the comet's Rate x HeistSeconds (+PerTelescope a level above 8).
 -- Bonking a thief who carries your comet sends it straight home. All GUESSES.
+-- Newcomer grace: a brand-new save can't be stolen from (or marked) for this many seconds of
+-- play. Shows as a shield. Stealing from someone ends your own grace early.
+Config.NewcomerGrace = 600
+
 Config.StarScope = {
 	MarkSeconds = 90,
 	Cooldown = 120,

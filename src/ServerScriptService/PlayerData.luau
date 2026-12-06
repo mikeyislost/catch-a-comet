@@ -53,6 +53,7 @@ local function defaultData()
 		StarterPackBought = false,
 		TutorialDone = false,
 		ShieldUntil = 0,        -- unix time (paid shield)
+		GraceLeft = Config.NewcomerGrace, -- seconds of newcomer protection left (counts down while online)
 		SpeedBoostUntil = 0,    -- unix time
 		SpeedBoostAmount = 0,
 		Receipts = {},          -- [purchaseId] = unix time, so a purchase is never granted twice
@@ -63,6 +64,10 @@ local function reconcile(data)
 	-- Profiles saved before TotalEarned existed start from their current Stardust
 	if data.TotalEarned == nil then
 		data.TotalEarned = data.Stardust or 0
+	end
+	-- Saves from before the newcomer grace existed aren't newcomers
+	if data.GraceLeft == nil then
+		data.GraceLeft = 0
 	end
 	local template = defaultData()
 	for key, value in template do
