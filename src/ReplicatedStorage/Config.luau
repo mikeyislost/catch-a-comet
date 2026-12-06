@@ -103,7 +103,7 @@ Config.HotZone = { Interval = 300, Offset = 150, Duration = 45, Every = 3, Radiu
 -- income (mikey 2026-12-06: "sure"). Kept small so they don't change pacing much.
 Config.Fragments = { Count = 8, Respawn = 30, Seconds = 2, Min = 5 }
 
-Config.Scanner = { Window = 120, PerPlayer = 2, MinGoal = 2, MaxGoal = 10, RP = 10, Seconds = 60, MinStardust = 300 }
+Config.Scanner = { Window = 120, PerPlayer = 2, MinGoal = 2, MaxGoal = 10, RP = 10, Seconds = 60, MinStardust = 300, Tokens = 5 }
 
 -- Carrying and bonking ------------------------------------------------------
 
@@ -238,6 +238,8 @@ Config.Cosmetics = {
 		{ Key = "Ringed", Name = "Ringed", Price = 8000, Desc = "A glowing planet ring", Ring = true },
 		{ Key = "CrystalDome", Name = "Crystal", Price = 15000, Desc = "Glowing crystal dome", Color = RGB(120, 230, 255), Material = Enum.Material.Neon, Transparency = 0.3 },
 		{ Key = "Galaxy", Name = "Galaxy", Premium = "DomeGalaxy", Desc = "Purple galaxy with a ring", Color = RGB(90, 40, 160), Material = Enum.Material.Neon, Ring = true },
+		{ Key = "RoseDome", Name = "Rose Glass", Crate = "Nebula", Tier = "Rare", Desc = "From the Nebula Crate", Color = RGB(255, 140, 190), Material = Enum.Material.Glass, Transparency = 0.4 },
+		{ Key = "SwirlDome", Name = "Nebula Swirl", Crate = "Nebula", Tier = "Legendary", Desc = "From the Nebula Crate", Color = RGB(170, 90, 255), Material = Enum.Material.ForceField, Transparency = 0.3 },
 		{ Key = "AuroraDome", Name = "Aurora", Earn = { "DaysPlayed", 30 }, Desc = "Earned: play on 30 different days", Color = RGB(80, 255, 190), Material = Enum.Material.Neon, Transparency = 0.35 },
 	},
 	Trim = {
@@ -249,6 +251,8 @@ Config.Cosmetics = {
 		{ Key = "White", Name = "White", Price = 500, Color = RGB(255, 255, 255) },
 		{ Key = "Red", Name = "Red", Price = 500, Color = RGB(255, 60, 60) },
 		{ Key = "Aurora", Name = "Aurora", Earn = { "DaysPlayed", 3 }, Desc = "Earned: play on 3 different days", Color = RGB(120, 255, 200) },
+		{ Key = "Mint", Name = "Mint", Crate = "Nebula", Tier = "Common", Desc = "From the Nebula Crate", Color = RGB(150, 255, 200) },
+		{ Key = "Lavender", Name = "Lavender", Crate = "Nebula", Tier = "Common", Desc = "From the Nebula Crate", Color = RGB(190, 160, 255) },
 		{ Key = "Ember", Name = "Ember", Earn = { "WeeklySets", 1 }, Desc = "Earned: finish a weekly set", Color = RGB(255, 110, 40) },
 	},
 	Pad = {
@@ -256,6 +260,8 @@ Config.Cosmetics = {
 		{ Key = "CrystalPad", Name = "Crystal", Price = 3000, Color = RGB(120, 230, 255), Material = Enum.Material.Neon, Transparency = 0.3 },
 		{ Key = "Holo", Name = "Hologram", Price = 6000, Color = RGB(120, 255, 220), Material = Enum.Material.ForceField },
 		{ Key = "GoldPad", Name = "Gold", Price = 15000, Color = RGB(255, 200, 60), Material = Enum.Material.Foil },
+		{ Key = "LavaPad", Name = "Lava", Crate = "Nebula", Tier = "Rare", Desc = "From the Nebula Crate", Color = RGB(255, 90, 30), Material = Enum.Material.CrackedLava },
+		{ Key = "GalaxyPad", Name = "Galaxy", Crate = "Nebula", Tier = "Epic", Desc = "From the Nebula Crate", Color = RGB(140, 80, 255), Material = Enum.Material.Neon, Transparency = 0.25 },
 		{ Key = "FrostPad", Name = "Frost", Earn = { "WeeklySets", 3 }, Desc = "Earned: finish 3 weekly sets", Color = RGB(180, 230, 255), Material = Enum.Material.Ice },
 		{ Key = "TeamPad", Name = "Team Spirit", Earn = { "Scanners", 5 }, Desc = "Earned: help fill 5 Shower Scanners", Color = RGB(255, 170, 60), Material = Enum.Material.ForceField },
 	},
@@ -272,6 +278,8 @@ Config.Cosmetics = {
 		{ Key = "Cyan", Name = "Cyan", Price = 1000, Color = RGB(0, 230, 255) },
 		{ Key = "Pink", Name = "Pink", Price = 1000, Color = RGB(255, 90, 200) },
 		{ Key = "Starlight", Name = "Starlight", Earn = { "DaysPlayed", 5 }, Desc = "Earned: play on 5 different days", Color = RGB(200, 220, 255) },
+		{ Key = "Coral", Name = "Coral", Crate = "Nebula", Tier = "Common", Desc = "From the Nebula Crate", Color = RGB(255, 130, 110) },
+		{ Key = "Sunset", Name = "Sunset", Crate = "Nebula", Tier = "Common", Desc = "From the Nebula Crate", Color = RGB(255, 170, 80) },
 		{ Key = "Nebula", Name = "Nebula", Earn = { "WeeklySets", 2 }, Desc = "Earned: finish 2 weekly sets", Color = RGB(170, 110, 255) },
 	},
 	Trail = {
@@ -421,6 +429,25 @@ function Config.GetBounty(kind: string)
 	return nil
 end
 Config.BountyMinStardust = 150
+
+-- Crates (mikey 2026-12-06: Star Tokens only at first). Star Tokens are earn-only, so these are
+-- not paid random items; if Robux ever buys tokens or crates, the paid random items rules apply.
+-- Items list Crate = key and Tier. A tier is picked by Weight, then an item in it at random.
+-- Pity: an Epic+ item at least every Pity opens. Duplicates refund Star Tokens.
+Config.Crates = {
+	Nebula = {
+		Name = "Nebula Crate",
+		Cost = 25,
+		Pity = 10,
+		Tiers = {
+			{ Name = "Common", Weight = 60, Refund = 5 },
+			{ Name = "Rare", Weight = 25, Refund = 10 },
+			{ Name = "Epic", Weight = 11, Refund = 20 },
+			{ Name = "Legendary", Weight = 4, Refund = 40 },
+		},
+	},
+}
+Config.CrateOrder = { "Nebula" }
 
 -- Weekly set: 5 bigger goals, counted from Monday 00:00 UTC. Finishing all 5 pays Star Tokens
 -- (for crates later) and counts toward the WeeklySets cosmetics. Missing a week costs nothing.

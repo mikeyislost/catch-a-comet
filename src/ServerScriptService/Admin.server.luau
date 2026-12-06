@@ -299,6 +299,7 @@ Commands.ResetOwnSave = function(admin, t, args)
 	data.Stats = {}
 	data.Weekly = { Week = 0, Base = {}, Done = false }
 	data.StarTokens = 0
+	data.CratePity = {}
 	data.PendingOffline = 0 -- the real save's offline earnings would leak into the test run
 	data.DeepVault = {}
 	data.DeepVaultPaid = 0
@@ -439,6 +440,15 @@ Commands.SetStat = function(admin, t, args)
 	data.Stats = data.Stats or {}
 	data.Stats[args.Stat] = value
 	return true, ("%s.%s = %d"):format(t.Name, args.Stat, value)
+end
+
+Commands.SetTokens = function(admin, t, args)
+	local value = num(args.Value, 0, 1e6)
+	if not value then
+		return false, "Value must be a number"
+	end
+	sandbox(t).Data.StarTokens = value
+	return true, ("%s has %d Star Tokens"):format(t.Name, value)
 end
 
 -- Entry point ----------------------------------------------------------------------

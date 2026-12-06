@@ -2318,7 +2318,7 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 				Notify:FireClient(player, "You don't own that yet.")
 			elseif item.Premium then
 				Notify:FireClient(player, "That one is a Robux item.")
-			elseif item.Earn then
+			elseif item.Earn or item.Crate then
 				Notify:FireClient(player, "Not for sale. " .. (item.Desc or "Earn it by playing."))
 			elseif tryBuy(player, item.Price or 0) then
 				cosmeticsOf(data).Owned[category .. "." .. key] = true

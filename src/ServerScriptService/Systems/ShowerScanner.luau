@@ -43,8 +43,9 @@ local function onDeposit(player: Player)
 			local pay = math.max(cfg.MinStardust, math.floor(ctx.IncomeRate(profile.Data) * cfg.Seconds))
 			ctx.Earn(profile.Data, pay)
 			profile.Data.ResearchPoints = (profile.Data.ResearchPoints or 0) + cfg.RP
+			profile.Data.StarTokens = (profile.Data.StarTokens or 0) + cfg.Tokens
 			ctx.BumpStat(profile.Data, "Scanners")
-			ctx.Notify:FireClient(p, ("Scanner bonus: +%s Stardust, +%d RP"):format(ctx.Config.FormatNumber(pay), cfg.RP), "Good")
+			ctx.Notify:FireClient(p, ("Scanner bonus: +%s Stardust, +%d RP, +%d Star Tokens"):format(ctx.Config.FormatNumber(pay), cfg.RP, cfg.Tokens), "Good")
 			ctx.Fx:FireClient(p, "Upgrade")
 			ctx.Track(p, "ScannerDone", scanner.Goal)
 			ctx.RefreshAttributes(p)

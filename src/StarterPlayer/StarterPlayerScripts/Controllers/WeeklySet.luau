@@ -22,7 +22,7 @@ function WeeklySet.Init(ctx)
 	outline.Thickness = 1.5
 	outline.Parent = line
 
-	local window, body = ctx.MakeWindow("Weekly Set", 330)
+	local window, body = ctx.MakeWindow("Weekly Set", 400)
 	local rows = {}
 	for i = 1, 5 do
 		rows[i] = ctx.Label(body, "", UDim2.new(1, 0, 0, 24), UDim2.fromOffset(0, (i - 1) * 32))
@@ -31,6 +31,12 @@ function WeeklySet.Init(ctx)
 	local footer = ctx.Label(body, "", UDim2.new(1, 0, 0, 60), UDim2.fromOffset(0, 168), COLORS.Muted)
 	footer.TextWrapped = true
 	footer.TextXAlignment = Enum.TextXAlignment.Left
+	local crates = ctx.Button(body, "Spend Star Tokens: Crates", UDim2.new(1, 0, 0, 46), UDim2.fromOffset(0, 236), COLORS.Button)
+	crates.MouseButton1Click:Connect(function()
+		if ctx.OpenCrates then
+			ctx.OpenCrates()
+		end
+	end)
 
 	local function paint()
 		local ok, w = pcall(HttpService.JSONDecode, HttpService, player:GetAttribute("Weekly") or "")
