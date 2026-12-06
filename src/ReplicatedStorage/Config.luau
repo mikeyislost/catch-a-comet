@@ -482,6 +482,17 @@ Config.OrbitalRing = {
 	},
 }
 
+-- Star Scope (the Dome's telescope, Rebirth 3). Mark a rival base: they get warned and see you
+-- glow red; you get a red pillar over their base. Steal from them and get it home while the mark
+-- lasts for a heist bonus of the comet's Rate x HeistSeconds (+PerTelescope a level above 8).
+-- Bonking a thief who carries your comet sends it straight home. All GUESSES.
+Config.StarScope = {
+	MarkSeconds = 90,
+	Cooldown = 120,
+	HeistSeconds = 60,
+	PerTelescope = 30,
+}
+
 -- Deep Vault (Rebirth 7 wing). Bank a comet you carry instead of placing it: banked comets can't
 -- be stolen and earn into the vault (their Rate x their multiplier), offline too, for up to
 -- CapHours after your last collect. A comet's multiplier starts at Start and grows GrowPerMin

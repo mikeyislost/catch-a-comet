@@ -1092,6 +1092,104 @@ task.spawn(function()
 	end
 end)
 
+-- Star Scope (the Dome, B11): mark a rival base; a heist on it pays a bonus. Config.StarScope
+local scopeMark = {} -- [Player] = { Target = Player, Until = unix time }
+local scopeReady = {} -- [Player] = unix time
+
+local function heistSeconds(data): number
+	return Config.StarScope.HeistSeconds + Config.StarScope.PerTelescope * math.max(0, upLevel(data, "Telescope") - 8)
+end
+
+local function clearMark(player: Player)
+	scopeMark[player] = nil
+	player:SetAttribute("ScopeTarget", nil)
+end
+
+local function bestComet(data): string?
+	local best, bestRate = nil, -1
+	for _, r in data.Comets do
+		local rate = Config.GetRarity(r).Rate
+		if rate > bestRate then
+			best, bestRate = r, rate
+		end
+	end
+	return best
+end
+
+local function useScope(player: Player)
+	local profile = PlayerData.Get(player)
+	if not (profile and profile.Data.Built and profile.Data.Built.B11) then
+		return
+	end
+	local rivals = {}
+	for _, other in Players:GetPlayers() do
+		local p = other ~= player and PlayerData.Get(other)
+		if p then
+			table.insert(rivals, { Id = other.UserId, Name = other.DisplayName, Best = bestComet(p.Data), Count = #p.Data.Comets, Shielded = isShielded(other) })
+		end
+	end
+	local mark = scopeMark[player]
+	Fx:FireClient(player, "OpenScope", rivals, {
+		Target = mark and mark.Target.DisplayName,
+		MarkLeft = mark and math.max(0, mark.Until - now()) or 0,
+		ReadyIn = math.max(0, (scopeReady[player] or 0) - now()),
+		HeistSeconds = heistSeconds(profile.Data),
+	})
+end
+
+local function scopeMarkRequest(player: Player, targetId: unknown)
+	local profile = PlayerData.Get(player)
+	if not (profile and profile.Data.Built and profile.Data.Built.B11) or type(targetId) ~= "number" then
+		return
+	end
+	if (scopeReady[player] or 0) > now() then
+		Notify:FireClient(player, ("The Star Scope is recalibrating: %d s."):format(scopeReady[player] - now()))
+		return
+	end
+	local target = Players:GetPlayerByUserId(targetId)
+	local tp = target and target ~= player and PlayerData.Get(target)
+	if not tp then
+		Notify:FireClient(player, "That player isn't here any more.", "Bad")
+		return
+	end
+	if #tp.Data.Comets == 0 then
+		Notify:FireClient(player, "Their pads are empty. Nothing to steal!", "Bad")
+		return
+	end
+	if isShielded(target) then
+		Notify:FireClient(player, "Their shield is up. Pick another base!", "Bad")
+		return
+	end
+	local mark = { Target = target, Until = now() + Config.StarScope.MarkSeconds }
+	scopeMark[player] = mark
+	scopeReady[player] = now() + Config.StarScope.Cooldown
+	player:SetAttribute("ScopeTarget", target.UserId) -- clients draw the pillar / the red glow
+	task.delay(Config.StarScope.MarkSeconds, function()
+		if scopeMark[player] == mark then
+			clearMark(player)
+		end
+	end)
+	Notify:FireClient(target, ("%s marked your base with their Star Scope! Guard your pads or raise your shield."):format(player.DisplayName), "Bad")
+	Fx:FireClient(target, "Alarm")
+	Notify:FireClient(player, ("Marked %s's base for %d s. Steal a comet and get it home for a heist bonus!"):format(target.DisplayName, Config.StarScope.MarkSeconds), "Good")
+end
+
+-- Deposit of a comet stolen from your marked target: one-off bonus. Returns a message suffix.
+local function heistBonus(player: Player, stolenFrom: number?, rarityName: string): string
+	local mark = scopeMark[player]
+	local profile = PlayerData.Get(player)
+	if not (stolenFrom and mark and profile and mark.Until > now() and mark.Target.UserId == stolenFrom) then
+		return ""
+	end
+	local bonus = Config.GetRarity(rarityName).Rate * heistSeconds(profile.Data)
+	earn(profile.Data, bonus)
+	clearMark(player)
+	if mark.Target.Parent then
+		Notify:FireClient(mark.Target, ("%s pulled off a heist on your base."):format(player.DisplayName), "Bad")
+	end
+	return ("  HEIST! +%s Stardust"):format(Config.FormatNumber(bonus))
+end
+
 local function deposit(player: Player)
 	local comet = carrying[player]
 	if not comet then
@@ -1099,9 +1197,10 @@ local function deposit(player: Player)
 	end
 	carrying[player] = nil
 	local rarityName = comet:GetAttribute("Rarity") :: string
+	local stolenFrom = comet:GetAttribute("StolenFrom")
 	comet:Destroy()
 
-	local message = storeComet(player, rarityName) .. ringOnDeposit(player)
+	local message = storeComet(player, rarityName) .. ringOnDeposit(player) .. heistBonus(player, stolenFrom, rarityName)
 	bountyProgress(player, "Deliver")
 	if Config.RarityIndex(rarityName) >= 3 then
 		bountyProgress(player, "Rare")
@@ -1751,6 +1850,21 @@ function renderBase(player: Player, animate: boolean?)
 					Notify:FireClient(who, ("This is %s's Deep Vault."):format(player.DisplayName))
 				end
 			end)
+		elseif p.Name == "GreatPier" and not p:FindFirstChildOfClass("ProximityPrompt") then
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.ActionText = "Scope rivals"
+			prompt.ObjectText = "Star Scope"
+			prompt.HoldDuration = 0
+			prompt.MaxActivationDistance = 10
+			prompt.RequiresLineOfSight = false
+			prompt.Parent = p
+			prompt.Triggered:Connect(function(who)
+				if who == player then
+					useScope(who)
+				else
+					Notify:FireClient(who, ("This is %s's Star Scope."):format(player.DisplayName))
+				end
+			end)
 		elseif p.Name == "LabTerminal" and not p:FindFirstChildOfClass("ProximityPrompt") then
 			local prompt = Instance.new("ProximityPrompt")
 			prompt.ActionText = "Research"
@@ -2072,6 +2186,24 @@ local function onBonk(player: Player)
 	dir = dir.Magnitude > 0 and dir.Unit or root.CFrame.LookVector
 	Knockback:FireClient(best, dir * Config.BonkKnockback + Vector3.new(0, 45, 0))
 	Fx:FireAllClients("Bonk", victimRoot.Position)
+
+	-- Revenge: bonking the thief who carries your comet sends it straight back to your pads
+	local stolen = carrying[best]
+	local mine = PlayerData.Get(player)
+	if stolen and stolen:GetAttribute("StolenFrom") == player.UserId and mine and #mine.Data.Comets < mine.Data.Pads then
+		carrying[best] = nil
+		table.insert(mine.Data.Comets, stolen:GetAttribute("Rarity"))
+		stolen:Destroy()
+		applySpeed(best)
+		refreshAttributes(best)
+		renderPlot(player)
+		refreshAttributes(player)
+		Fx:FireClient(player, "Deposit", playerPlot[player] and playerPlot[player].Deposit.Position)
+		Notify:FireClient(best, ("%s bonked you and took their comet back!"):format(player.DisplayName), "Bad")
+		Notify:FireClient(player, "BONK! Your comet flew back home.", "Good")
+		bountyProgress(player, "Bonk")
+		return
+	end
 
 	if carrying[best] then
 		dropComet(best)
@@ -2567,6 +2699,8 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 		end
 	elseif action == "TutorialDone" then
 		data.TutorialDone = true
+	elseif action == "ScopeMark" then
+		scopeMarkRequest(player, arg)
 	end
 
 	-- Admin pacing measurement: log every purchase (Stardust went down) with a timestamp
@@ -2980,6 +3114,8 @@ local function onPlayerRemoving(player: Player)
 	freeShieldUntil[player] = nil
 	freeShieldReady[player] = nil
 	ringChain[player] = nil
+	scopeMark[player] = nil
+	scopeReady[player] = nil
 
 	PlayerData.Release(player)
 	-- the last other player left: PvP bounties swap for ones that can be done alone (after a
