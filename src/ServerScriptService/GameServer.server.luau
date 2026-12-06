@@ -59,6 +59,15 @@ local function notifyAll(text: string, kind: string?)
 	Notify:FireAllClients(text, kind)
 end
 
+-- PvP analytics (Creator Dashboard > Analytics > Custom). Field 1 says which way it went.
+local AnalyticsService = game:GetService("AnalyticsService")
+local function track(player: Player, event: string, value: number?, field: string?)
+	pcall(AnalyticsService.LogCustomEvent, AnalyticsService, player, event, value or 1,
+		field and { [Enum.AnalyticsCustomFieldKeys.CustomField01.Name] = field } or nil)
+end
+local lastLoss = {} -- [Player] = os.clock() of their last stolen/bonked comet (quit-after-loss)
+local stealPairs = {} -- ["thiefId>victimId"] = steals this server (repeat victims)
+
 -------------------------------------------------------------------------------
 -- Helpers
 -------------------------------------------------------------------------------
@@ -733,7 +742,7 @@ local function randomArenaPoint(inCore: boolean): Vector3
 	return Vector3.new(math.cos(a) * r, 2.5, math.sin(a) * r)
 end
 
-local function spawnComet(luck: number, ignoreCap: boolean?, forcedRarity: string?)
+local function spawnComet(luck: number, ignoreCap: boolean?, forcedRarity: string?, at: Vector3?)
 	if not ignoreCap and arenaCometCount >= Config.MaxCometsInArena then
 		return
 	end
@@ -744,7 +753,7 @@ local function spawnComet(luck: number, ignoreCap: boolean?, forcedRarity: strin
 	local inCore = not forcedRarity and luck <= 1 and math.random() < Config.CoreChance
 	local meteorLuck = luck > 1 and luck or (inCore and Config.CoreLuck or 1)
 	local lucky = meteorLuck > 1
-	local target = randomArenaPoint(inCore)
+	local target = at or randomArenaPoint(inCore)
 	local glowColor = forcedRarity and Config.GetRarity(forcedRarity).Color or (lucky and LUCKY_GLOW or METEOR_GLOW)
 
 	-- Satellite Uplink: pings where lucky meteors land
@@ -1101,6 +1110,11 @@ local function heistSeconds(data): number
 	return Config.StarScope.HeistSeconds + Config.StarScope.PerTelescope * math.max(0, upLevel(data, "Telescope") - 8)
 end
 
+-- x(their income / yours), 1..LeaderMax: robbing someone richer pays more
+local function leaderMult(thiefData, targetData): number
+	return math.clamp(incomeRate(targetData) / math.max(incomeRate(thiefData), 1), 1, Config.StarScope.LeaderMax)
+end
+
 local function clearMark(player: Player)
 	scopeMark[player] = nil
 	player:SetAttribute("ScopeTarget", nil)
@@ -1126,7 +1140,7 @@ local function useScope(player: Player)
 	for _, other in Players:GetPlayers() do
 		local p = other ~= player and PlayerData.Get(other)
 		if p then
-			table.insert(rivals, { Id = other.UserId, Name = other.DisplayName, Best = bestComet(p.Data), Count = #p.Data.Comets, Shielded = isShielded(other), New = (p.Data.GraceLeft or 0) > 0, Last = scopeLast[player] == other.UserId })
+			table.insert(rivals, { Id = other.UserId, Name = other.DisplayName, Best = bestComet(p.Data), Count = #p.Data.Comets, Shielded = isShielded(other), New = (p.Data.GraceLeft or 0) > 0, Last = scopeLast[player] == other.UserId, Mult = leaderMult(profile.Data, p.Data) })
 		end
 	end
 	local mark = scopeMark[player]
@@ -1153,8 +1167,8 @@ local function scopeMarkRequest(player: Player, targetId: unknown)
 		Notify:FireClient(player, "That player isn't here any more.", "Bad")
 		return
 	end
-	if #tp.Data.Comets == 0 then
-		Notify:FireClient(player, "Their pads are empty. Nothing to steal!", "Bad")
+	if #tp.Data.Comets <= 1 then
+		Notify:FireClient(player, "They're down to their last comet. Nothing to steal!", "Bad")
 		return
 	end
 	if scopeLast[player] == target.UserId then
@@ -1166,6 +1180,7 @@ local function scopeMarkRequest(player: Player, targetId: unknown)
 		return
 	end
 	scopeLast[player] = target.UserId
+	track(player, "ScopeMark")
 	local mark = { Target = target, Until = now() + Config.StarScope.MarkSeconds }
 	scopeMark[player] = mark
 	scopeReady[player] = now() + Config.StarScope.Cooldown
@@ -1187,8 +1202,11 @@ local function heistBonus(player: Player, stolenFrom: number?, rarityName: strin
 	if not (stolenFrom and mark and profile and mark.Until > now() and mark.Target.UserId == stolenFrom) then
 		return ""
 	end
-	local bonus = Config.GetRarity(rarityName).Rate * heistSeconds(profile.Data)
+	local tp = PlayerData.Get(mark.Target)
+	local mult = tp and leaderMult(profile.Data, tp.Data) or 1
+	local bonus = Config.GetRarity(rarityName).Rate * heistSeconds(profile.Data) * mult
 	earn(profile.Data, bonus)
+	track(player, "Heist", math.floor(mult * 10) / 10)
 	clearMark(player)
 	if mark.Target.Parent then
 		Notify:FireClient(mark.Target, ("%s pulled off a heist on your base."):format(player.DisplayName), "Bad")
@@ -1435,6 +1453,7 @@ local function trySteal(thief: Player, owner: Player, padIndex: number, expected
 	-- Every rejection tells the thief why, so a steal never silently "does nothing"
 	local function reject(reason: string, message: string)
 		print(("[Steal] %s -> %s pad %d (%s): %s"):format(thief.Name, owner.Name, padIndex, expected, reason))
+		track(thief, "StealBlocked", 1, reason)
 		Notify:FireClient(thief, message, "Bad")
 	end
 	if thief == owner then
@@ -1461,6 +1480,10 @@ local function trySteal(thief: Player, owner: Player, padIndex: number, expected
 	local profile = PlayerData.Get(owner)
 	if not profile then
 		reject("no owner profile", "Their base is still loading. Try again.")
+		return
+	end
+	if #profile.Data.Comets <= 1 then
+		reject("last comet", "That's their last comet. Leave them one!")
 		return
 	end
 	if profile.Data.Comets[padIndex] ~= expected then
@@ -1494,6 +1517,14 @@ local function trySteal(thief: Player, owner: Player, padIndex: number, expected
 		Notify:FireClient(thief, "You stole, so your newcomer shield is down.", "Bad")
 	end
 	bountyProgress(thief, "Steal")
+	track(thief, "StealSuccess", 1, expected)
+	track(owner, "CometStolen", 1, expected)
+	lastLoss[owner] = os.clock()
+	local pair = thief.UserId .. ">" .. owner.UserId
+	stealPairs[pair] = (stealPairs[pair] or 0) + 1
+	if stealPairs[pair] >= 2 then
+		track(owner, "RepeatVictim", stealPairs[pair])
+	end
 end
 
 function renderPlot(player: Player)
@@ -2214,6 +2245,7 @@ local function onBonk(player: Player)
 		Notify:FireClient(best, ("%s bonked you and took their comet back!"):format(player.DisplayName), "Bad")
 		Notify:FireClient(player, "BONK! Your comet flew back home.", "Good")
 		bountyProgress(player, "Bonk")
+		track(player, "RevengeBonk")
 		return
 	end
 
@@ -2222,6 +2254,8 @@ local function onBonk(player: Player)
 		Notify:FireClient(best, ("%s bonked you and you dropped your comet!"):format(player.DisplayName), "Bad")
 		Notify:FireClient(player, "BONK! They dropped it. Grab it!", "Good")
 		bountyProgress(player, "Bonk")
+		track(best, "LostToBonk")
+		lastLoss[best] = os.clock()
 	end
 end
 
@@ -3115,6 +3149,10 @@ end
 
 local function onPlayerRemoving(player: Player)
 	dropComet(player)
+	if lastLoss[player] and os.clock() - lastLoss[player] < 120 then
+		track(player, "QuitAfterLoss", math.floor(os.clock() - lastLoss[player]))
+	end
+	lastLoss[player] = nil
 
 	local plot = playerPlot[player]
 	if plot then
@@ -3192,6 +3230,47 @@ task.spawn(function()
 		Workspace:SetAttribute("NextShowerAt", now() + Config.ShowerInterval)
 		task.wait(Config.ShowerInterval)
 		startShower(nil)
+	end
+end)
+
+-- Hot zone: halfway between showers, a red ring where lucky meteors keep landing (Config.HotZone)
+local function startHotZone()
+	local hz = Config.HotZone
+	local a, r = math.random() * math.pi * 2, Map.ArenaRadius * (0.3 + 0.45 * math.random())
+	local center = Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+	local ring = Instance.new("Part")
+	ring.Name = "HotZone"
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Size = Vector3.new(0.3, hz.Radius * 2 + 4, hz.Radius * 2 + 4)
+	ring.CFrame = CFrame.new(center + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Anchored, ring.CanCollide, ring.CanQuery, ring.CanTouch = true, false, false, false
+	ring.Material = Enum.Material.Neon
+	ring.Color = Color3.fromRGB(255, 90, 40)
+	ring.Transparency = 0.6
+	local column = ring:Clone()
+	column.Name = "HotZoneColumn"
+	column.Size = Vector3.new(160, hz.Radius * 2, hz.Radius * 2)
+	column.CFrame = CFrame.new(center + Vector3.new(0, 80, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	column.Transparency = 0.88
+	column.Parent = ring
+	ring.Parent = Map.Comets
+	notifyAll(("HOT ZONE! Lucky meteors are landing in the red ring for %d s!"):format(hz.Duration), "Big")
+	for _ = 1, math.floor(hz.Duration / hz.Every) do
+		local ra, rr = math.random() * math.pi * 2, math.sqrt(math.random()) * hz.Radius
+		spawnComet(hz.Luck, true, nil, center + Vector3.new(math.cos(ra) * rr, 2.5, math.sin(ra) * rr))
+		task.wait(hz.Every)
+	end
+	ring:Destroy()
+end
+AdminApi.StartHotZone = startHotZone
+
+task.spawn(function()
+	task.wait(Config.HotZone.Offset)
+	while true do
+		if not AdminApi.DropsPaused then
+			startHotZone()
+		end
+		task.wait(Config.HotZone.Interval - Config.HotZone.Duration)
 	end
 end)
 

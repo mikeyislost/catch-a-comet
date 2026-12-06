@@ -319,6 +319,11 @@ Commands.Shower = function()
 	return true, "Meteor shower started", true
 end
 
+Commands.HotZone = function()
+	task.spawn(AdminApi.StartHotZone)
+	return true, "Hot zone started", true
+end
+
 Commands.PauseDrops = function(admin, t, args)
 	AdminApi.DropsPaused = args.On == true
 	return true, AdminApi.DropsPaused and "Single drops paused" or "Single drops running", true

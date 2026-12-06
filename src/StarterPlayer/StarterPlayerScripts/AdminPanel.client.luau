@@ -337,6 +337,11 @@ do
 	end)
 end
 do
+	btn(row(), "Start hot zone", 110, function()
+		send("HotZone")
+	end)
+end
+do
 	local r = row()
 	btn(r, "Shield ON", 90, function()
 		send("Shield", { On = true })

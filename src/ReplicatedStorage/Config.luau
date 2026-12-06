@@ -93,6 +93,9 @@ Config.MaxCometsInArena = 20
 Config.ShowerInterval = 300       -- a Meteor Shower every 5 minutes (restock / FOMO timer)
 Config.ShowerCount = 14           -- comets per shower
 Config.ShowerLuck = 3             -- shower meteors multiply the grabber's Rare-and-up weights
+-- Hot zone: halfway between showers a red ring opens somewhere in the crater; for Duration s a
+-- meteor with Luck lands inside it every Every s, so players meet and contest them. GUESSES.
+Config.HotZone = { Interval = 300, Offset = 150, Duration = 45, Every = 3, Radius = 20, Luck = 2 }
 
 -- Carrying and bonking ------------------------------------------------------
 
@@ -495,6 +498,7 @@ Config.StarScope = {
 	Cooldown = 120,
 	HeistSeconds = 60,
 	PerTelescope = 30,
+	LeaderMax = 3, -- heist bonus x (their income / yours), from 1 up to this: the leader is the juiciest target
 }
 
 -- Deep Vault (Rebirth 7 wing). Bank a comet you carry instead of placing it: banked comets can't
