@@ -2073,9 +2073,9 @@ local function grantProduct(player: Player, key: string)
 			earn(data, amount)
 			Notify:FireClient(player, ("+%s Stardust!"):format(Config.FormatNumber(amount)), "Good")
 		end
-	elseif key == "Shield24h" then
-		data.ShieldUntil = math.max(now(), data.ShieldUntil) + 86400
-		Notify:FireClient(player, "Your base is shielded for 24 hours!", "Good")
+	elseif key == "Shield1h" then
+		data.ShieldUntil = math.max(now(), data.ShieldUntil) + 3600
+		Notify:FireClient(player, "Your base is shielded for 1 hour!", "Good")
 	elseif Config.SpeedBoosts[key] then
 		local amount = Config.SpeedBoosts[key]
 		if data.SpeedBoostUntil > now() then

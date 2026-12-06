@@ -1519,8 +1519,8 @@ shieldButton.MouseButton1Click:Connect(function()
 	local readyAt = player:GetAttribute("FreeShieldReadyAt") or 0
 	if readyAt > serverNow() then
 		-- Free shield recharging: offer the paid one right where the pain is
-		toast("Shield recharging. Want 24 hours of protection?", "Bad")
-		promptProduct("Shield24h")
+		toast("Shield recharging. Want an hour of protection?", "Bad")
+		promptProduct("Shield1h")
 	else
 		Request:FireServer("Shield")
 	end

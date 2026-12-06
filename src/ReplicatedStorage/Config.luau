@@ -427,10 +427,10 @@ Config.OfflineCapSeconds = 8 * 3600
 Config.Products = {
 	StarterPack   = { Id = 3739669519, Price = 49,  Name = "Starter Pack",     Desc = "500 Stardust, a Rare comet and a 1-hour shield. One time only." },
 	DoubleOffline = { Id = 3739669604, Price = 19,  Name = "2x Offline",       Desc = "Double the Stardust you earned while away." },
-	Shield24h     = { Id = 3739669621, Price = 79,  Name = "24h Shield",       Desc = "Nobody can steal from your base for 24 hours." },
-	SpeedS        = { Id = 3739669637, Price = 15,  Name = "+4 Speed",         Desc = "+4 walk speed for 15 minutes." },
-	SpeedM        = { Id = 3739669721, Price = 39,  Name = "+10 Speed",        Desc = "+10 walk speed for 15 minutes." },
-	SpeedL        = { Id = 3739669749, Price = 99,  Name = "+25 Speed",        Desc = "+25 walk speed for 15 minutes." },
+	Shield1h      = { Id = 3739669621, Price = 25,  Name = "1h Shield",        Desc = "Nobody can steal from your base for 1 hour." },
+	SpeedS        = { Id = 3739669637, Price = 15,  Name = "+2 Speed",         Desc = "+2 walk speed for 15 minutes." },
+	SpeedM        = { Id = 3739669721, Price = 39,  Name = "+5 Speed",         Desc = "+5 walk speed for 15 minutes." },
+	SpeedL        = { Id = 3739669749, Price = 99,  Name = "+10 Speed",        Desc = "+10 walk speed for 15 minutes." },
 	StardustS     = { Id = 3739669767, Price = 25,  Name = "Stardust Pouch",   Desc = "10 minutes of your income (at least 300)." },
 	StardustM     = { Id = 3739669835, Price = 99,  Name = "Stardust Crate",   Desc = "1 hour of your income (at least 2,000)." },
 	StardustL     = { Id = 3739669855, Price = 399, Name = "Stardust Vault",   Desc = "8 hours of your income (at least 15,000)." },
@@ -438,10 +438,10 @@ Config.Products = {
 }
 
 -- Order the shop shows products in (cheap starter offer first).
-Config.ShopOrder = { "StarterPack", "StardustS", "StardustM", "StardustL", "SpeedS", "SpeedM", "SpeedL", "Shield24h", "LuckyShower" }
+Config.ShopOrder = { "StarterPack", "StardustS", "StardustM", "StardustL", "SpeedS", "SpeedM", "SpeedL", "Shield1h", "LuckyShower" }
 
 Config.SpeedBoostSeconds = 15 * 60
-Config.SpeedBoosts = { SpeedS = 4, SpeedM = 10, SpeedL = 25 }
+Config.SpeedBoosts = { SpeedS = 2, SpeedM = 5, SpeedL = 10 } -- mikey 2026-12-06: small, so paid speed doesn't win PvP chases
 Config.StardustPacks = {
 	StardustS = { Seconds = 600,   Min = 300 },
 	StardustM = { Seconds = 3600,  Min = 2000 },
