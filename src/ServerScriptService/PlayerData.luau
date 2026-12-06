@@ -106,6 +106,7 @@ end
 function PlayerData.Load(player: Player)
 	local data = nil
 	local canSave = store ~= nil
+	local hasLock = false
 
 	if store then
 		local waited, failures = 0, 0
@@ -113,7 +114,7 @@ function PlayerData.Load(player: Player)
 			local locked = false
 			local ok, result = pcall(function()
 				return store:UpdateAsync(keyFor(player), function(old)
-					locked = false -- the transform can run more than once
+					locked, hasLock = false, false -- the transform can run more than once
 					if lockedByOther(old) and waited < LOCK_WAIT then
 						locked = true
 						return nil -- leave it; their leave-save is still running
@@ -122,6 +123,7 @@ function PlayerData.Load(player: Player)
 						return nil -- new player: the first save writes it
 					end
 					old.Lock = { Job = game.JobId, At = os.time() }
+					hasLock = true
 					return old, { player.UserId }
 				end)
 			end)
@@ -151,6 +153,7 @@ function PlayerData.Load(player: Player)
 	local profile = {
 		Data = reconcile(type(data) == "table" and data or defaultData()),
 		CanSave = canSave,
+		HasLock = canSave and hasLock,
 	}
 	profiles[player] = profile
 	return profile
@@ -216,6 +219,19 @@ function PlayerData.Save(player: Player, release: boolean?): boolean
 end
 
 function PlayerData.Release(player: Player)
+	local profile = profiles[player]
+	if profile and not profile.CanSave and profile.HasLock and store then
+		-- saving was turned off (admin sandbox): still hand back the lock, and change nothing else
+		pcall(function()
+			store:UpdateAsync(keyFor(player), function(old)
+				if type(old) ~= "table" or type(old.Lock) ~= "table" or old.Lock.Job ~= game.JobId then
+					return nil
+				end
+				old.Lock = nil
+				return old, { player.UserId }
+			end)
+		end)
+	end
 	PlayerData.Save(player, true)
 	profiles[player] = nil
 end
