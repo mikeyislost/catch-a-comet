@@ -14,6 +14,8 @@ local PlayerData = require(script.Parent:WaitForChild("PlayerData"))
 local MapBuilder = require(script.Parent:WaitForChild("MapBuilder"))
 local BaseBuild = require(script.Parent:WaitForChild("BaseBuild"))
 local AdminApi = require(script.Parent:WaitForChild("AdminApi"))
+local Net = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Net"))
+local Signal = require(ReplicatedStorage.Shared:WaitForChild("Signal"))
 
 local Map = MapBuilder.Build()
 require(script.Parent:WaitForChild("Leaderboards")).Start(Map.Hub and Map.Hub.BoardSlots)
@@ -22,22 +24,11 @@ require(script.Parent:WaitForChild("Leaderboards")).Start(Map.Hub and Map.Hub.Bo
 -- Remotes
 -------------------------------------------------------------------------------
 
-local remotes = Instance.new("Folder")
-remotes.Name = "Remotes"
-remotes.Parent = ReplicatedStorage
-
-local function makeRemote(name: string): RemoteEvent
-	local r = Instance.new("RemoteEvent")
-	r.Name = name
-	r.Parent = remotes
-	return r
-end
-
-local Notify = makeRemote("Notify")             -- server -> client: (text, kind?)
-local Fx = makeRemote("Fx")                     -- server -> client: (kind, position?, color?)
-local Knockback = makeRemote("Knockback")       -- server -> client: (velocity)
-local OfflinePopup = makeRemote("OfflinePopup") -- server -> client: (amount)
-local Request = makeRemote("Request")           -- client -> server: (action)
+local Notify = Net.Remote("Notify")             -- server -> client: (text, kind?)
+local Fx = Net.Remote("Fx")                     -- server -> client: (kind, position?, color?)
+local Knockback = Net.Remote("Knockback")       -- server -> client: (velocity)
+local OfflinePopup = Net.Remote("OfflinePopup") -- server -> client: (amount)
+local Request = Net.Remote("Request")           -- client -> server: (action, arg?, arg2?)
 
 -------------------------------------------------------------------------------
 -- State
@@ -2929,6 +2920,8 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 		funnel(player, 4, "Tutorial done")
 	elseif action == "ScopeMark" then
 		scopeMarkRequest(player, arg)
+	elseif not Net.Dispatch(player, action, arg, arg2) then
+		return -- nobody handles it
 	end
 
 	-- Admin pacing measurement: log every purchase (Stardust went down) with a timestamp
@@ -2939,7 +2932,13 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 
 	refreshAttributes(player)
 end
-Request.OnServerEvent:Connect(handleRequest)
+-- Requests per second one player may send, per action (default 10; see Shared/Net)
+local REQUEST_RATES = { PreviewCosmetic = 3 }
+Request.OnServerEvent:Connect(function(player: Player, action: unknown, arg: unknown, arg2: unknown)
+	if type(action) == "string" and Net.Allow(player, action, REQUEST_RATES[action]) then
+		handleRequest(player, action, arg, arg2)
+	end
+end)
 
 -------------------------------------------------------------------------------
 -- Tycoon buy buttons (the next 1-3 BaseBuild stages) and the Comet Index gallery
@@ -3434,46 +3433,47 @@ task.spawn(function()
 	end
 end)
 
--- Hot zone: halfway between showers, a red ring where lucky meteors keep landing (Config.HotZone)
-local function startHotZone()
-	local hz = Config.HotZone
-	local a, r = math.random() * math.pi * 2, Map.ArenaRadius * (0.3 + 0.45 * math.random())
-	local center = Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
-	local ring = Instance.new("Part")
-	ring.Name = "HotZone"
-	ring.Shape = Enum.PartType.Cylinder
-	ring.Size = Vector3.new(0.3, hz.Radius * 2 + 4, hz.Radius * 2 + 4)
-	ring.CFrame = CFrame.new(center + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, 0, math.rad(90))
-	ring.Anchored, ring.CanCollide, ring.CanQuery, ring.CanTouch = true, false, false, false
-	ring.Material = Enum.Material.Neon
-	ring.Color = Color3.fromRGB(255, 90, 40)
-	ring.Transparency = 0.6
-	local column = ring:Clone()
-	column.Name = "HotZoneColumn"
-	column.Size = Vector3.new(160, hz.Radius * 2, hz.Radius * 2)
-	column.CFrame = CFrame.new(center + Vector3.new(0, 80, 0)) * CFrame.Angles(0, 0, math.rad(90))
-	column.Transparency = 0.88
-	column.Parent = ring
-	ring.Parent = Map.Comets
-	notifyAll(("HOT ZONE! Lucky meteors are landing in the red ring for %d s!"):format(hz.Duration), "Big")
-	for _ = 1, math.floor(hz.Duration / hz.Every) do
-		local ra, rr = math.random() * math.pi * 2, math.sqrt(math.random()) * hz.Radius
-		spawnComet(hz.Luck, true, nil, center + Vector3.new(math.cos(ra) * rr, 2.5, math.sin(ra) * rr))
-		task.wait(hz.Every)
-	end
-	ring:Destroy()
-end
-AdminApi.StartHotZone = startHotZone
+-------------------------------------------------------------------------------
+-- Systems: each ModuleScript in ServerScriptService.Systems is one feature with
+-- Init(ctx) and Start(). ctx is everything a system may use from the core.
+-------------------------------------------------------------------------------
 
-task.spawn(function()
-	task.wait(Config.HotZone.Offset)
-	while true do
-		if not AdminApi.DropsPaused then
-			startHotZone()
-		end
-		task.wait(Config.HotZone.Interval - Config.HotZone.Duration)
+local ctx = {
+	Config = Config,
+	PlayerData = PlayerData,
+	Map = Map,
+	Net = Net,
+	AdminApi = AdminApi,
+	Events = Signal.Bus(),
+	Notify = Notify,
+	Fx = Fx,
+	NotifyAll = notifyAll,
+	Track = track,
+	SpawnComet = spawnComet,
+	RefreshAttributes = refreshAttributes,
+}
+
+local systems = {}
+for _, m in script.Parent:WaitForChild("Systems"):GetChildren() do
+	if m:IsA("ModuleScript") then
+		table.insert(systems, m)
 	end
+end
+table.sort(systems, function(a, b)
+	return a.Name < b.Name
 end)
+for i, m in systems do
+	local sys = require(m) :: any
+	systems[i] = sys
+	if sys.Init then
+		sys.Init(ctx)
+	end
+end
+for _, sys in systems do
+	if sys.Start then
+		task.spawn(sys.Start)
+	end
+end
 
 -- Income, shields, speed boost expiry
 task.spawn(function()
