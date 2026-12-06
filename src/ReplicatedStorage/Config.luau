@@ -99,6 +99,10 @@ Config.HotZone = { Interval = 300, Offset = 150, Duration = 45, Every = 3, Radiu
 -- Shower Scanner (co-op): every comet anyone brings home in the Window s after a shower starts
 -- fills one shared bar (goal = PerPlayer x players, MinGoal..MaxGoal). When it fills, everyone
 -- who delivered gets RP and Seconds of their own income (at least MinStardust). GUESSES.
+-- Fragments: small glowing bits around the crater. Touch one for a few seconds of your
+-- income (mikey 2026-12-06: "sure"). Kept small so they don't change pacing much.
+Config.Fragments = { Count = 8, Respawn = 30, Seconds = 2, Min = 5 }
+
 Config.Scanner = { Window = 120, PerPlayer = 2, MinGoal = 2, MaxGoal = 10, RP = 10, Seconds = 60, MinStardust = 300 }
 
 -- Carrying and bonking ------------------------------------------------------
