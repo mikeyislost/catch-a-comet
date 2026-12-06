@@ -262,6 +262,7 @@ Config.Cosmetics = {
 		{ Key = "Vortex", Name = "Vortex", Price = 4000, Color = RGB(170, 90, 255), Fx = "Vortex" },
 		{ Key = "Starburst", Name = "Starburst", Price = 8000, Color = RGB(255, 200, 60), Fx = "Starburst" },
 		{ Key = "GalaxyPortal", Name = "Galaxy", Premium = "PortalGalaxy", Color = RGB(255, 80, 200), Fx = "Galaxy" },
+		{ Key = "Eclipse", Name = "Eclipse", Earn = { "DaysPlayed", 14 }, Desc = "Earned: play on 14 different days", Color = RGB(255, 140, 40), Fx = "Eclipse" },
 	},
 	Sign = {
 		{ Key = "White", Name = "White", Price = 0 },
@@ -275,12 +276,14 @@ Config.Cosmetics = {
 		{ Key = "Sparkles", Name = "Sparkles", Price = 2500, Desc = "White sparkles behind your comet" },
 		{ Key = "Stardust", Name = "Stardust", Price = 6000, Desc = "A long trail of golden dust" },
 		{ Key = "Rainbow", Name = "Rainbow", Premium = "TrailRainbow", Desc = "Every color at once" },
+		{ Key = "CometTail", Name = "Comet Tail", Earn = { "DaysPlayed", 7 }, Desc = "Earned: play on 7 different days" },
 	},
 	Bonker = {
 		{ Key = "Classic", Name = "Classic", Price = 0, Desc = "The trusty pink bonker" },
 		{ Key = "StarWand", Name = "Star Wand", Price = 3000, Desc = "A glowing star on a stick" },
 		{ Key = "Hammer", Name = "Hammer", Price = 7000, Desc = "Heavy-duty bonking" },
 		{ Key = "Chicken", Name = "Rubber Chicken", Premium = "BonkerChicken", Desc = "Maximum humiliation" },
+		{ Key = "MeteorMace", Name = "Meteor Mace", Earn = { "DaysPlayed", 21 }, Desc = "Earned: play on 21 different days" },
 	},
 	-- Shown over your name. Earned only.
 	Title = {

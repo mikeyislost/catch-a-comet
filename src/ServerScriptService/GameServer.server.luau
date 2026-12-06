@@ -217,6 +217,13 @@ local function addCarryTrail(comet: BasePart, key: string)
 		e.Lifetime = NumberRange.new(2, 3)
 		e.Rate = 70
 		e.Drag = 1
+	elseif key == "CometTail" then
+		e.Color = ColorSequence.new(Color3.fromRGB(200, 240, 255), Color3.fromRGB(60, 140, 255))
+		e.Size = NumberSequence.new(1.2, 0)
+		e.Transparency = NumberSequence.new(0.2, 1)
+		e.Lifetime = NumberRange.new(2.5, 3.5)
+		e.Rate = 90
+		e.Drag = 0.5
 	else -- Rainbow
 		e.Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 60, 60)),
@@ -307,6 +314,7 @@ local function refreshAttributes(player: Player)
 	end
 	player:SetAttribute("Bounties", HttpService:JSONEncode(bounties))
 	player:SetAttribute("DailyStreak", data.DailyStreak or 0)
+	player:SetAttribute("DaysPlayed", statValue(data, "DaysPlayed"))
 	player:SetAttribute("Pity", data.Pity or 0)
 	player:SetAttribute("UnlockedTiers", unlockedTiers(data))
 	player:SetAttribute("PityCatches", pityCatches(data))
@@ -1633,6 +1641,14 @@ local function portalFx(deposit: BasePart, kind: string?)
 		e.Rate = 60
 		e.Speed = NumberRange.new(6, 10)
 		e.SpreadAngle = Vector2.new(60, 60)
+	elseif kind == "Eclipse" then
+		e.Color = ColorSequence.new(Color3.fromRGB(255, 150, 40), Color3.fromRGB(40, 20, 60))
+		e.Size = NumberSequence.new(0.9, 0.2)
+		e.Lifetime = NumberRange.new(1.2, 2)
+		e.Rate = 45
+		e.Speed = NumberRange.new(1.5, 3)
+		e.RotSpeed = NumberRange.new(-90, 90)
+		e.SpreadAngle = Vector2.new(15, 15)
 	else -- Galaxy
 		e.Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 80, 200)),
@@ -1926,6 +1942,15 @@ local function makeBonker(skin: string?): Tool
 		head.Size = Vector3.new(3, 1.6, 1.6)
 		head.Color = Color3.fromRGB(150, 150, 165)
 		head.Material = Enum.Material.Metal
+	elseif skin == "MeteorMace" then
+		handle.Color = Color3.fromRGB(60, 50, 50)
+		handle.Material = Enum.Material.Metal
+		head.Size = Vector3.new(2.4, 2.4, 2.4)
+		head.Color = Color3.fromRGB(90, 60, 50)
+		head.Material = Enum.Material.CrackedLava
+		local fire = Instance.new("Fire")
+		fire.Size, fire.Heat = 3, 4
+		fire.Parent = head
 	elseif skin == "Chicken" then
 		handle.Color = Color3.fromRGB(255, 220, 80)
 		head.Size = Vector3.new(2.4, 1.8, 1.8)

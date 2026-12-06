@@ -214,7 +214,7 @@ local plusButton = button(currencyPanel, "+", UDim2.fromOffset(54, 54), UDim2.ne
 
 local bountyPanel = Instance.new("Frame")
 bountyPanel.Name = "Bounties"
-bountyPanel.Size = UDim2.fromOffset(250, 116)
+bountyPanel.Size = UDim2.fromOffset(250, 136)
 bountyPanel.BackgroundColor3 = COLORS.Panel
 bountyPanel.BackgroundTransparency = 0.15
 bountyPanel.Parent = screen
@@ -248,11 +248,31 @@ for i = 1, 3 do
 	bountyRows[i] = { Text = text, Count = count, Track = track, Fill = fill }
 end
 
+-- Login track: the next cosmetic you earn by days played (Earn = { "DaysPlayed", n })
+local loginLine = label(bountyPanel, "", UDim2.new(1, -20, 0, 16), UDim2.fromOffset(10, 114), COLORS.Muted)
+loginLine.TextXAlignment = Enum.TextXAlignment.Left
+
+local function nextLoginReward(days: number): (string?, number?)
+	local bestName, bestGoal
+	for _, cat in Config.CosmeticCategories do
+		for _, item in Config.Cosmetics[cat.Key] or {} do
+			local goal = item.Earn and item.Earn[1] == "DaysPlayed" and item.Earn[2]
+			if goal and goal > days and (not bestGoal or goal < bestGoal) then
+				bestName, bestGoal = item.Name .. " " .. string.lower((string.gsub(cat.Name, "s$", ""))), goal
+			end
+		end
+	end
+	return bestName, bestGoal
+end
+
 local function paintBounties()
 	local ok, list = pcall(game:GetService("HttpService").JSONDecode, game:GetService("HttpService"), player:GetAttribute("Bounties") or "[]")
 	list = ok and list or {}
 	local streak = player:GetAttribute("DailyStreak") or 0
 	bountyTitle.Text = streak > 0 and ("BOUNTIES  ·  Daily streak: day %d"):format(streak) or "BOUNTIES"
+	local days = player:GetAttribute("DaysPlayed") or 0
+	local name, goal = nextLoginReward(days)
+	loginLine.Text = name and ("Days played: %d  ·  next: %s in %d"):format(days, name, goal - days) or ("Days played: %d"):format(days)
 	for i, row in bountyRows do
 		local b = list[i]
 		row.Text.Text = b and b.Text or ""
@@ -263,6 +283,7 @@ local function paintBounties()
 end
 player:GetAttributeChangedSignal("Bounties"):Connect(paintBounties)
 player:GetAttributeChangedSignal("DailyStreak"):Connect(paintBounties)
+player:GetAttributeChangedSignal("DaysPlayed"):Connect(paintBounties)
 paintBounties()
 
 -------------------------------------------------------------------------------

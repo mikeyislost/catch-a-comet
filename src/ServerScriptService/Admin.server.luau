@@ -296,6 +296,7 @@ Commands.ResetOwnSave = function(admin, t, args)
 	data.Discovered = {}
 	data.TutorialDone = false
 	data.Cosmetics = { Owned = {}, Equipped = {} }
+	data.Stats = {}
 	data.PendingOffline = 0 -- the real save's offline earnings would leak into the test run
 	data.DeepVault = {}
 	data.DeepVaultPaid = 0
@@ -424,6 +425,18 @@ Commands.Cosmetic = function(admin, t, args)
 	data.Cosmetics.Owned[cat .. "." .. key] = true
 	AdminApi.EquipCosmetic(admin, data, cat, key)
 	return true, ("Unlocked and equipped %s.%s"):format(cat, key)
+end
+
+-- Sets a play counter (data.Stats) so earned cosmetics and titles can be tested
+Commands.SetStat = function(admin, t, args)
+	local value = num(args.Value, 0, 1e6)
+	if type(args.Stat) ~= "string" or not value then
+		return false, "Stat must be a name and Value a number"
+	end
+	local data = sandbox(t).Data
+	data.Stats = data.Stats or {}
+	data.Stats[args.Stat] = value
+	return true, ("%s.%s = %d"):format(t.Name, args.Stat, value)
 end
 
 -- Entry point ----------------------------------------------------------------------
