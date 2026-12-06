@@ -198,7 +198,9 @@ end
 
 -- Customization ---------------------------------------------------------------
 -- Cosmetics are bought with Stardust (Price) or Robux (Premium = key into
--- Config.PremiumProducts). The first item in each category is the free default.
+-- Config.PremiumProducts), or earned (Earn = { stat, goal }: unlocked by playing, never sold;
+-- stats: Delivered, Scanners, DaysPlayed, Rebirths, Index, Steals, Heists, Recovered,
+-- "Found:<Rarity>"). The first item in each category is the free default.
 -- Owned/equipped items are saved per player in PlayerData.Cosmetics.
 
 local RGB = Color3.fromRGB
@@ -212,6 +214,7 @@ Config.CosmeticCategories = {
 	{ Key = "Sign", Name = "Sign" },
 	{ Key = "Trail", Name = "Trail" },
 	{ Key = "Bonker", Name = "Bonker" },
+	{ Key = "Title", Name = "Title" },
 }
 
 Config.Cosmetics = {
@@ -231,6 +234,7 @@ Config.Cosmetics = {
 		{ Key = "Ringed", Name = "Ringed", Price = 8000, Desc = "A glowing planet ring", Ring = true },
 		{ Key = "CrystalDome", Name = "Crystal", Price = 15000, Desc = "Glowing crystal dome", Color = RGB(120, 230, 255), Material = Enum.Material.Neon, Transparency = 0.3 },
 		{ Key = "Galaxy", Name = "Galaxy", Premium = "DomeGalaxy", Desc = "Purple galaxy with a ring", Color = RGB(90, 40, 160), Material = Enum.Material.Neon, Ring = true },
+		{ Key = "AuroraDome", Name = "Aurora", Earn = { "DaysPlayed", 30 }, Desc = "Earned: play on 30 different days", Color = RGB(80, 255, 190), Material = Enum.Material.Neon, Transparency = 0.35 },
 	},
 	Trim = {
 		{ Key = "Plot", Name = "Plot Color", Price = 0, Desc = "Matches your plot" },
@@ -240,12 +244,14 @@ Config.Cosmetics = {
 		{ Key = "Lime", Name = "Lime", Price = 500, Color = RGB(140, 255, 80) },
 		{ Key = "White", Name = "White", Price = 500, Color = RGB(255, 255, 255) },
 		{ Key = "Red", Name = "Red", Price = 500, Color = RGB(255, 60, 60) },
+		{ Key = "Aurora", Name = "Aurora", Earn = { "DaysPlayed", 3 }, Desc = "Earned: play on 3 different days", Color = RGB(120, 255, 200) },
 	},
 	Pad = {
 		{ Key = "Metal", Name = "Metal", Price = 0, Desc = "Standard pads" },
 		{ Key = "CrystalPad", Name = "Crystal", Price = 3000, Color = RGB(120, 230, 255), Material = Enum.Material.Neon, Transparency = 0.3 },
 		{ Key = "Holo", Name = "Hologram", Price = 6000, Color = RGB(120, 255, 220), Material = Enum.Material.ForceField },
 		{ Key = "GoldPad", Name = "Gold", Price = 15000, Color = RGB(255, 200, 60), Material = Enum.Material.Foil },
+		{ Key = "TeamPad", Name = "Team Spirit", Earn = { "Scanners", 5 }, Desc = "Earned: help fill 5 Shower Scanners", Color = RGB(255, 170, 60), Material = Enum.Material.ForceField },
 	},
 	Portal = {
 		{ Key = "Cyan", Name = "Cyan Ring", Price = 0, Desc = "Standard drop zone" },
@@ -258,6 +264,7 @@ Config.Cosmetics = {
 		{ Key = "Gold", Name = "Gold", Price = 1000, Color = RGB(255, 200, 60) },
 		{ Key = "Cyan", Name = "Cyan", Price = 1000, Color = RGB(0, 230, 255) },
 		{ Key = "Pink", Name = "Pink", Price = 1000, Color = RGB(255, 90, 200) },
+		{ Key = "Starlight", Name = "Starlight", Earn = { "DaysPlayed", 5 }, Desc = "Earned: play on 5 different days", Color = RGB(200, 220, 255) },
 	},
 	Trail = {
 		{ Key = "None", Name = "None", Price = 0, Desc = "No trail while carrying" },
@@ -270,6 +277,24 @@ Config.Cosmetics = {
 		{ Key = "StarWand", Name = "Star Wand", Price = 3000, Desc = "A glowing star on a stick" },
 		{ Key = "Hammer", Name = "Hammer", Price = 7000, Desc = "Heavy-duty bonking" },
 		{ Key = "Chicken", Name = "Rubber Chicken", Premium = "BonkerChicken", Desc = "Maximum humiliation" },
+	},
+	-- Shown over your name. Earned only.
+	Title = {
+		{ Key = "None", Name = "No title", Price = 0, Desc = "Earn titles by playing" },
+		{ Key = "Stargazer", Name = "Stargazer", Earn = { "Delivered", 1 }, Desc = "Bring your first comet home", Color = RGB(180, 220, 255) },
+		{ Key = "Hauler", Name = "Comet Hauler", Earn = { "Delivered", 250 }, Desc = "Bring 250 comets home", Color = RGB(140, 200, 255) },
+		{ Key = "Collector", Name = "Collector", Earn = { "Index", 6 }, Desc = "Find 6 kinds of comet", Color = RGB(120, 230, 160) },
+		{ Key = "Archivist", Name = "Archivist", Earn = { "Index", 12 }, Desc = "Find all 12 kinds of comet", Color = RGB(80, 255, 140) },
+		{ Key = "LegendHunter", Name = "Legend Hunter", Earn = { "Found:Legendary", 1 }, Desc = "Find a Legendary comet", Color = RGB(255, 170, 40) },
+		{ Key = "CosmicSoul", Name = "Cosmic Soul", Earn = { "Found:Cosmic", 1 }, Desc = "Find a Cosmic comet", Color = RGB(255, 80, 200) },
+		{ Key = "Reborn", Name = "Reborn", Earn = { "Rebirths", 1 }, Desc = "Rebirth once", Color = RGB(200, 120, 255) },
+		{ Key = "StarVeteran", Name = "Star Veteran", Earn = { "Rebirths", 5 }, Desc = "Rebirth 5 times", Color = RGB(170, 90, 255) },
+		{ Key = "Thief", Name = "Comet Thief", Earn = { "Steals", 10 }, Desc = "Steal 10 comets", Color = RGB(255, 90, 90) },
+		{ Key = "HeistMaster", Name = "Heist Master", Earn = { "Heists", 25 }, Desc = "Pull off 25 heists", Color = RGB(255, 60, 60) },
+		{ Key = "Avenger", Name = "Avenger", Earn = { "Recovered", 10 }, Desc = "Win back 10 comets with a revenge bonk", Color = RGB(255, 200, 60) },
+		{ Key = "TeamPlayer", Name = "Team Player", Earn = { "Scanners", 10 }, Desc = "Help fill 10 Shower Scanners", Color = RGB(255, 170, 60) },
+		{ Key = "Regular", Name = "Regular", Earn = { "DaysPlayed", 7 }, Desc = "Play on 7 different days", Color = RGB(200, 220, 255) },
+		{ Key = "Veteran", Name = "Veteran", Earn = { "DaysPlayed", 30 }, Desc = "Play on 30 different days", Color = RGB(255, 230, 140) },
 	},
 }
 

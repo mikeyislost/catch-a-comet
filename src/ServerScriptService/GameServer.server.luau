@@ -159,6 +159,46 @@ local function parseCosmeticId(id: unknown): (string?, string?)
 	return string.match(id, "^(%w+)%.(%w+)$")
 end
 
+-- Earned cosmetics and titles (Config item.Earn = { stat, goal }) --------------
+local function statValue(data, stat: string): number
+	local rarity = string.match(stat, "^Found:(.+)$")
+	if rarity then
+		return data.Discovered[rarity] and 1 or 0
+	elseif stat == "Index" then
+		local n = 0
+		for _, found in data.Discovered do
+			n += found and 1 or 0
+		end
+		return n
+	elseif stat == "Rebirths" then
+		return data.Rebirths or 0
+	end
+	return (data.PvP or {})[stat] or (data.Stats or {})[stat] or 0
+end
+
+local function bumpStat(data, stat: string)
+	data.Stats = data.Stats or {}
+	data.Stats[stat] = (data.Stats[stat] or 0) + 1
+end
+
+-- Grants every earned item not owned yet, with one notice listing them
+local function checkRewards(player: Player, data)
+	local owned = cosmeticsOf(data).Owned
+	local names = {}
+	for _, cat in Config.CosmeticCategories do
+		for _, item in Config.Cosmetics[cat.Key] or {} do
+			local id = cat.Key .. "." .. item.Key
+			if item.Earn and not owned[id] and statValue(data, item.Earn[1]) >= item.Earn[2] then
+				owned[id] = true
+				table.insert(names, cat.Key == "Title" and ("title " .. item.Name) or (item.Name .. " " .. string.lower(cat.Name)))
+			end
+		end
+	end
+	if #names > 0 then
+		Notify:FireClient(player, ("Unlocked %s! Equip in Customize."):format(table.concat(names, ", ")), "Good")
+	end
+end
+
 -- Carry-trail cosmetic: particles that stream behind the comet you're carrying
 local function addCarryTrail(comet: BasePart, key: string)
 	local e = Instance.new("ParticleEmitter")
@@ -302,6 +342,7 @@ local function refreshAttributes(player: Player)
 	end
 	player:SetAttribute("ObsLevel", observatoryLevel(data))
 	-- Cosmetics and settings, for the Customize and Settings menus
+	checkRewards(player, data)
 	local cos = cosmeticsOf(data)
 	for _, cat in Config.CosmeticCategories do
 		player:SetAttribute("Cos_" .. cat.Key, equipped(data, cat.Key))
@@ -328,7 +369,12 @@ local function refreshAttributes(player: Player)
 		(rebirthStat :: IntValue).Value = rebirths
 	end
 	local head = player.Character and player.Character:FindFirstChild("Head")
-	if head and rebirths > 0 then
+	local titleKey = equipped(data, "Title")
+	local title = titleKey ~= Config.DefaultCosmetic("Title") and Config.GetCosmetic("Title", titleKey) or nil
+	if head and not title and rebirths == 0 and head:FindFirstChild("RebirthTag") then
+		head.RebirthTag:Destroy()
+	end
+	if head and (rebirths > 0 or title) then
 		local tag = head:FindFirstChild("RebirthTag") :: BillboardGui?
 		if not tag then
 			local newTag = Instance.new("BillboardGui")
@@ -348,7 +394,17 @@ local function refreshAttributes(player: Player)
 			newTag.Parent = head
 			tag = newTag
 		end
-		((tag :: BillboardGui):FindFirstChild("Text") :: TextLabel).Text = ("Rebirth %d"):format(rebirths)
+		-- the head tag shows your title (if any) and rebirths
+		local text = (tag :: BillboardGui):FindFirstChild("Text") :: TextLabel
+		if title then
+			text.Text = rebirths > 0 and ("%s · R%d"):format(title.Name, rebirths) or title.Name
+			text.TextColor3 = title.Color or Color3.new(1, 1, 1);
+			(tag :: BillboardGui).Size = UDim2.fromOffset(200, 26)
+		else
+			text.Text = ("Rebirth %d"):format(rebirths)
+			text.TextColor3 = Color3.fromRGB(200, 120, 255);
+			(tag :: BillboardGui).Size = UDim2.fromOffset(80, 26)
+		end
 	end
 
 	local leaderstats = player:FindFirstChild("leaderstats")
@@ -473,6 +529,7 @@ local function claimDaily(player: Player, data)
 	local streak = (data.DailyDay == today - 1) and (data.DailyStreak or 0) % #Config.Daily.Seconds + 1 or 1
 	data.DailyDay = today
 	data.DailyStreak = streak
+	bumpStat(data, "DaysPlayed") -- never resets (login cosmetics and titles)
 	local pay = math.max(Config.Daily.DailyMinStardust, math.floor(incomeRate(data) * Config.Daily.Seconds[streak]))
 	earn(data, pay)
 	local extra = ""
@@ -1308,6 +1365,7 @@ local function scannerDeposit(player: Player)
 			local pay = math.max(cfg.MinStardust, math.floor(incomeRate(profile.Data) * cfg.Seconds))
 			earn(profile.Data, pay)
 			profile.Data.ResearchPoints = (profile.Data.ResearchPoints or 0) + cfg.RP
+			bumpStat(profile.Data, "Scanners")
 			Notify:FireClient(p, ("Scanner bonus: +%s Stardust, +%d RP"):format(Config.FormatNumber(pay), cfg.RP), "Good")
 			Fx:FireClient(p, "Upgrade")
 			track(p, "ScannerDone", scanner.Goal)
@@ -1329,6 +1387,10 @@ local function deposit(player: Player)
 	local heist = heistBonus(player, stolenFrom, rarityName)
 	local message = storeComet(player, rarityName) .. ringOnDeposit(player) .. heist
 	funnel(player, 3, "First deposit")
+	local depositProfile = PlayerData.Get(player)
+	if depositProfile then
+		bumpStat(depositProfile.Data, "Delivered")
+	end
 	scannerDeposit(player)
 	bountyProgress(player, "Deliver")
 	if Config.RarityIndex(rarityName) >= 3 then
@@ -2481,6 +2543,8 @@ local function equipCosmetic(player: Player, data, category: string, key: string
 	cosmeticsOf(data).Equipped[category] = key
 	if category == "Bonker" then
 		giveBonker(player)
+	elseif category == "Title" then
+		refreshAttributes(player) -- the head tag
 	elseif category ~= "Trail" then
 		applyCosmetics(player)
 	end
@@ -2492,8 +2556,8 @@ end
 local previewTokens = {}
 local previewOverrides = {} -- [Player] = { [category] = key } while previews are showing
 local function previewCosmetic(player: Player, category: string, key: string)
-	if category == "Trail" or category == "Bonker" then
-		Notify:FireClient(player, "Trails and Bonkers can't be previewed yet. Check the description!")
+	if category == "Trail" or category == "Bonker" or category == "Title" then
+		Notify:FireClient(player, "That one can't be previewed yet. Check the description!")
 		return
 	end
 	local token = (previewTokens[player] or 0) + 1
@@ -2775,6 +2839,8 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 				Notify:FireClient(player, "You don't own that yet.")
 			elseif item.Premium then
 				Notify:FireClient(player, "That one is a Robux item.")
+			elseif item.Earn then
+				Notify:FireClient(player, "Not for sale. " .. (item.Desc or "Earn it by playing."))
 			elseif tryBuy(player, item.Price or 0) then
 				cosmeticsOf(data).Owned[category .. "." .. key] = true
 				Fx:FireClient(player, "Purchase")

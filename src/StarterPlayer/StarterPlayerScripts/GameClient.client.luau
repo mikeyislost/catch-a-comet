@@ -909,6 +909,9 @@ local function refreshCustomize()
 			local prod = Config.PremiumProducts[item.Premium]
 			action.Text = prod and ("R$ " .. prod.Price) or "Premium"
 			action.BackgroundColor3 = COLORS.Robux
+		elseif item.Earn then
+			action.Text = "LOCKED"
+			action.BackgroundColor3 = COLORS.Muted
 		else
 			local price = item.Price or 0
 			action.Text = Config.FormatNumber(price)
@@ -958,6 +961,8 @@ local function buildItems()
 		action.MouseButton1Click:Connect(function()
 			if ownsCosmetic(category, item.Key) then
 				Request:FireServer("EquipCosmetic", id)
+			elseif item.Earn then
+				toast(item.Desc or "Earn it by playing.")
 			elseif item.Premium then
 				local prod = Config.PremiumProducts[item.Premium]
 				if not prod or prod.Id == 0 then
