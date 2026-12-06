@@ -96,6 +96,10 @@ Config.ShowerLuck = 3             -- shower meteors multiply the grabber's Rare-
 -- Hot zone: halfway between showers a red ring opens somewhere in the crater; for Duration s a
 -- meteor with Luck lands inside it every Every s, so players meet and contest them. GUESSES.
 Config.HotZone = { Interval = 300, Offset = 150, Duration = 45, Every = 3, Radius = 20, Luck = 2 }
+-- Shower Scanner (co-op): every comet anyone brings home in the Window s after a shower starts
+-- fills one shared bar (goal = PerPlayer x players, MinGoal..MaxGoal). When it fills, everyone
+-- who delivered gets RP and Seconds of their own income (at least MinStardust). GUESSES.
+Config.Scanner = { Window = 120, PerPlayer = 2, MinGoal = 2, MaxGoal = 10, RP = 10, Seconds = 60, MinStardust = 300 }
 
 -- Carrying and bonking ------------------------------------------------------
 

@@ -2055,7 +2055,14 @@ task.spawn(function()
 		rateLabel.Text = ("+%s/s"):format(Config.FormatNumber(player:GetAttribute("Rate") or 0))
 
 		local nextShower = Workspace:GetAttribute("NextShowerAt")
-		if nextShower then
+		local scanUntil = Workspace:GetAttribute("ScannerUntil") or 0
+		local scanGoal = Workspace:GetAttribute("ScannerGoal") or 0
+		local scanDone = (Workspace:GetAttribute("ScannerProgress") or 0)
+		if scanUntil > serverNow() and scanGoal > 0 then
+			-- during a shower the top line is the co-op Shower Scanner
+			showerLabel.Text = scanDone >= scanGoal and "Shower Scanner complete!"
+				or ("Shower Scanner: %d/%d comets home (%s)"):format(scanDone, scanGoal, formatTime(scanUntil - serverNow()))
+		elseif nextShower then
 			showerLabel.Text = "Meteor Shower in " .. formatTime(nextShower - serverNow())
 		end
 
