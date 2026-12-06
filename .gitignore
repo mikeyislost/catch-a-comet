@@ -23,3 +23,6 @@ Thumbs.db
 
 # Admin allowlist (UserIds) lives only on this PC and in Studio
 src/ServerScriptService/AdminList.luau
+
+# Graphify knowledge graph (rebuilt locally by the post-commit hook)
+graphify-out/
