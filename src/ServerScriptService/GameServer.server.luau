@@ -17,6 +17,12 @@ local AdminApi = require(script.Parent:WaitForChild("AdminApi"))
 local Net = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Net"))
 local Signal = require(ReplicatedStorage.Shared:WaitForChild("Signal"))
 
+-- Game events systems listen to (Systems/*): Deposit(player, rarityName), ShowerStarted(),
+-- Rebirth(player), PlayerRemoving(player)
+local Events = Signal.Bus()
+-- fn(player, rarityName, stolenFrom) -> (note?, shareMoment?), run in order before the comet is stored
+local depositHooks = {}
+
 local Map = MapBuilder.Build()
 require(script.Parent:WaitForChild("Leaderboards")).Start(Map.Hub and Map.Hub.BoardSlots)
 
@@ -1122,249 +1128,6 @@ local function storeComet(player: Player, rarityName: string): string
 	)
 end
 
--- Orbital Ring (Rebirth 6 wing): comets brought home within the level's Window seconds of each
--- other build a chain; at Links the ring is charged, and its owner presses it for Seconds of
--- x Mult income while arena comets near them slide toward them. Numbers: Config.OrbitalRing
-local ringChain = {} -- [Player] = { Count = links, At = os.clock() of the last delivery }
-
-local function ringLevel(data)
-	return Config.OrbitalRing.Levels[upLevel(data, "Ring")] or Config.OrbitalRing.Levels[0]
-end
-
-local function ringChainCount(player: Player, data): number
-	local c = ringChain[player]
-	if not c then
-		return 0
-	end
-	local lv = ringLevel(data)
-	if c.Count >= lv.Links then
-		return lv.Links -- a charged ring keeps its charge until it's used
-	end
-	return os.clock() - c.At <= lv.Window and c.Count or 0
-end
-
-local function ringText(player: Player, data): string
-	local lv = ringLevel(data)
-	local left = (data.RingUntil or 0) - now()
-	if left > 0 then
-		return ("Orbital Ring\nACTIVE: x%d income, %d s"):format(Config.OrbitalRing.Mult, left)
-	end
-	local n = ringChainCount(player, data)
-	if n >= lv.Links then
-		return "Orbital Ring\nCHARGED! Press E"
-	end
-	return ("Orbital Ring\nChain %d/%d\nBring comets home %d s apart"):format(n, lv.Links, lv.Window)
-end
-
--- Counts a delivery toward the chain. Returns text for the deposit message.
-local function ringOnDeposit(player: Player): string
-	local profile = PlayerData.Get(player)
-	local data = profile and profile.Data
-	if not data or not (data.Built and data.Built.Ring) or (data.RingUntil or 0) > now() then
-		return ""
-	end
-	local lv = ringLevel(data)
-	local n = ringChainCount(player, data)
-	if n >= lv.Links then
-		return ""
-	end
-	n += 1
-	ringChain[player] = { Count = n, At = os.clock() }
-	if n >= lv.Links then
-		Notify:FireClient(player, "Orbital Ring CHARGED! Press it in your Refinery wing.", "Big")
-	end
-	return ("  Ring chain %d/%d"):format(n, lv.Links)
-end
-
-local function useRing(player: Player)
-	local profile = PlayerData.Get(player)
-	local data = profile and profile.Data
-	if not data or not (data.Built and data.Built.Ring) then
-		return
-	end
-	local lv = ringLevel(data)
-	if (data.RingUntil or 0) > now() then
-		Notify:FireClient(player, "The Orbital Ring is already active.")
-		return
-	elseif ringChainCount(player, data) < lv.Links then
-		Notify:FireClient(player, ("Charge the ring first: bring %d comets home, each within %d s of the last."):format(lv.Links, lv.Window), "Bad")
-		return
-	end
-	ringChain[player] = nil
-	data.RingUntil = now() + lv.Seconds
-	refreshAttributes(player)
-	Notify:FireClient(player, ("ORBITAL RING! x%d income for %d s, and comets near you drift your way."):format(Config.OrbitalRing.Mult, lv.Seconds), "Big")
-end
-
--- While a player's ring is active, arena comets within PullRadius slide toward them
-task.spawn(function()
-	local cfg = Config.OrbitalRing
-	while true do
-		local dt = task.wait(0.1)
-		for _, player in Players:GetPlayers() do
-			local profile = PlayerData.Get(player)
-			local root = getRoot(player)
-			if profile and root and (profile.Data.RingUntil or 0) > now() then
-				for _, comet in Map.Comets:GetChildren() do
-					if comet:IsA("BasePart") and comet:GetAttribute("State") == "Arena" then
-						-- shortcut: slides flat at the comet's own height; drop to the ground if the crater floor needs it
-						local offset = Vector3.new(root.Position.X - comet.Position.X, 0, root.Position.Z - comet.Position.Z)
-						local d = offset.Magnitude
-						if d > 4 and d < cfg.PullRadius then
-							comet.CFrame += offset.Unit * math.min(d - 4, cfg.PullSpeed * dt)
-						end
-					end
-				end
-			end
-		end
-	end
-end)
-
--- Star Scope (the Dome, B11): mark a rival base; a heist on it pays a bonus. Config.StarScope
-local scopeMark = {} -- [Player] = { Target = Player, Until = unix time }
-local scopeReady = {} -- [Player] = unix time
-local scopeLast = {} -- [Player] = UserId of the last base they marked (no marking it twice in a row)
-
-local function heistSeconds(data): number
-	return Config.StarScope.HeistSeconds + Config.StarScope.PerTelescope * math.max(0, upLevel(data, "Telescope") - 8)
-end
-
--- x(their income / yours), 1..LeaderMax: robbing someone richer pays more
-local function leaderMult(thiefData, targetData): number
-	return math.clamp(incomeRate(targetData) / math.max(incomeRate(thiefData), 1), 1, Config.StarScope.LeaderMax)
-end
-
-local function clearMark(player: Player)
-	scopeMark[player] = nil
-	player:SetAttribute("ScopeTarget", nil)
-end
-
-local function bestComet(data): string?
-	local best, bestRate = nil, -1
-	for _, r in data.Comets do
-		local rate = Config.GetRarity(r).Rate
-		if rate > bestRate then
-			best, bestRate = r, rate
-		end
-	end
-	return best
-end
-
-local function useScope(player: Player)
-	local profile = PlayerData.Get(player)
-	if not (profile and profile.Data.Built and profile.Data.Built.B11) then
-		return
-	end
-	local rivals = {}
-	for _, other in Players:GetPlayers() do
-		local p = other ~= player and PlayerData.Get(other)
-		if p then
-			table.insert(rivals, { Id = other.UserId, Name = other.DisplayName, Best = bestComet(p.Data), Count = #p.Data.Comets, Shielded = isShielded(other), New = (p.Data.GraceLeft or 0) > 0, Last = scopeLast[player] == other.UserId, Mult = leaderMult(profile.Data, p.Data) })
-		end
-	end
-	local mark = scopeMark[player]
-	Fx:FireClient(player, "OpenScope", rivals, {
-		Target = mark and mark.Target.DisplayName,
-		MarkLeft = mark and math.max(0, mark.Until - now()) or 0,
-		ReadyIn = math.max(0, (scopeReady[player] or 0) - now()),
-		HeistSeconds = heistSeconds(profile.Data),
-		Record = profile.Data.PvP or {},
-	})
-end
-
-local function scopeMarkRequest(player: Player, targetId: unknown)
-	local profile = PlayerData.Get(player)
-	if not (profile and profile.Data.Built and profile.Data.Built.B11) or type(targetId) ~= "number" then
-		return
-	end
-	if (scopeReady[player] or 0) > now() then
-		Notify:FireClient(player, ("The Star Scope is recalibrating: %d s."):format(scopeReady[player] - now()))
-		return
-	end
-	local target = Players:GetPlayerByUserId(targetId)
-	local tp = target and target ~= player and PlayerData.Get(target)
-	if not tp then
-		Notify:FireClient(player, "That player isn't here any more.", "Bad")
-		return
-	end
-	if #tp.Data.Comets <= 1 then
-		Notify:FireClient(player, "They're down to their last comet. Nothing to steal!", "Bad")
-		return
-	end
-	if scopeLast[player] == target.UserId then
-		Notify:FireClient(player, ("You marked %s last time. Pick a different base!"):format(target.DisplayName), "Bad")
-		return
-	end
-	if isShielded(target) then
-		Notify:FireClient(player, "Their shield is up. Pick another base!", "Bad")
-		return
-	end
-	scopeLast[player] = target.UserId
-	track(player, "ScopeMark")
-	local mark = { Target = target, Until = now() + Config.StarScope.MarkSeconds }
-	scopeMark[player] = mark
-	scopeReady[player] = now() + Config.StarScope.Cooldown
-	player:SetAttribute("ScopeTarget", target.UserId) -- clients draw the pillar / the red glow
-	task.delay(Config.StarScope.MarkSeconds, function()
-		if scopeMark[player] == mark then
-			clearMark(player)
-		end
-	end)
-	Notify:FireClient(target, ("%s marked your base with their Star Scope! Guard your pads or raise your shield."):format(player.DisplayName), "Bad")
-	Fx:FireClient(target, "Alarm")
-	Notify:FireClient(player, ("Marked %s's base for %d s. Steal a comet and get it home for a heist bonus!"):format(target.DisplayName, Config.StarScope.MarkSeconds), "Good")
-end
-
--- Deposit of a comet stolen from your marked target: one-off bonus. Returns a message suffix.
-local function heistBonus(player: Player, stolenFrom: number?, rarityName: string): string
-	local mark = scopeMark[player]
-	local profile = PlayerData.Get(player)
-	if not (stolenFrom and mark and profile and mark.Until > now() and mark.Target.UserId == stolenFrom) then
-		return ""
-	end
-	local tp = PlayerData.Get(mark.Target)
-	local mult = tp and leaderMult(profile.Data, tp.Data) or 1
-	local bonus = Config.GetRarity(rarityName).Rate * heistSeconds(profile.Data) * mult
-	earn(profile.Data, bonus)
-	track(player, "Heist", math.floor(mult * 10) / 10)
-	record(player, "Heists")
-	clearMark(player)
-	if mark.Target.Parent then
-		Notify:FireClient(mark.Target, ("%s pulled off a heist on your base."):format(player.DisplayName), "Bad")
-	end
-	return ("  HEIST! +%s Stardust"):format(Config.FormatNumber(bonus))
-end
-
--- Shower Scanner: a shared co-op bar during each shower (Config.Scanner)
-local scanner = nil -- { Until, Goal, Progress, Done, Who = { [Player] = true } }
-local function scannerDeposit(player: Player)
-	if not scanner or scanner.Done or now() > scanner.Until then
-		return
-	end
-	scanner.Progress += 1
-	scanner.Who[player] = true
-	Workspace:SetAttribute("ScannerProgress", scanner.Progress)
-	if scanner.Progress < scanner.Goal then
-		return
-	end
-	scanner.Done = true
-	local cfg = Config.Scanner
-	notifyAll("SHOWER SCANNER COMPLETE! Everyone who brought a comet home gets a bonus.", "Big")
-	for p in scanner.Who do
-		local profile = p.Parent and PlayerData.Get(p)
-		if profile then
-			local pay = math.max(cfg.MinStardust, math.floor(incomeRate(profile.Data) * cfg.Seconds))
-			earn(profile.Data, pay)
-			profile.Data.ResearchPoints = (profile.Data.ResearchPoints or 0) + cfg.RP
-			bumpStat(profile.Data, "Scanners")
-			Notify:FireClient(p, ("Scanner bonus: +%s Stardust, +%d RP"):format(Config.FormatNumber(pay), cfg.RP), "Good")
-			Fx:FireClient(p, "Upgrade")
-			track(p, "ScannerDone", scanner.Goal)
-			refreshAttributes(p)
-		end
-	end
-end
-
 local function deposit(player: Player)
 	local comet = carrying[player]
 	if not comet then
@@ -1375,14 +1138,20 @@ local function deposit(player: Player)
 	local stolenFrom = comet:GetAttribute("StolenFrom")
 	comet:Destroy()
 
-	local heist = heistBonus(player, stolenFrom, rarityName)
-	local message = storeComet(player, rarityName) .. ringOnDeposit(player) .. heist
+	-- systems add to the message (ring chain, heist bonus); `moment` marks one worth sharing
+	local notes, moment = "", false
+	for _, hook in depositHooks do
+		local note, share = hook(player, rarityName, stolenFrom)
+		notes ..= note or ""
+		moment = moment or share == true
+	end
+	local message = storeComet(player, rarityName) .. notes
 	funnel(player, 3, "First deposit")
 	local depositProfile = PlayerData.Get(player)
 	if depositProfile then
 		bumpStat(depositProfile.Data, "Delivered")
 	end
-	scannerDeposit(player)
+	Events.Deposit:Fire(player, rarityName)
 	bountyProgress(player, "Deliver")
 	if Config.RarityIndex(rarityName) >= 3 then
 		bountyProgress(player, "Rare")
@@ -1401,215 +1170,9 @@ local function deposit(player: Player)
 	end
 	-- A moment worth sharing (Epic-or-better for you, or a heist): the client may offer an invite
 	local profile = PlayerData.Get(player)
-	if heist ~= "" or (profile and Config.RarityIndex(rarityName) - (unlockedTiers(profile.Data) - #Config.WindowWeights) >= 4) then
+	if moment or (profile and Config.RarityIndex(rarityName) - (unlockedTiers(profile.Data) - #Config.WindowWeights) >= 4) then
 		Fx:FireClient(player, "InviteMoment")
 	end
-end
-
--- Star Forge: load the comet you carry (Inputs of one rarity start a burn), or collect a
--- finished Forged Star, which is stored like a comet brought home. Numbers: Config.StarForge
-local function forgeLevel(data)
-	return Config.StarForge.Levels[upLevel(data, "Forge")] or Config.StarForge.Levels[0]
-end
-
-local function forgeText(data): string
-	local f = data.Forge
-	if f and f.ReadyAt then
-		local left = f.ReadyAt - os.time()
-		return left > 0 and ("Star Forge\nForged %s in %d s"):format(f.Out, left) or ("Star Forge\nForged %s ready! (E)"):format(f.Out)
-	elseif f and f.Rarity then
-		return ("Star Forge\n%d/%d %s"):format(f.Count, Config.StarForge.Inputs, f.Rarity)
-	end
-	return ("Star Forge\nBring %d comets of one rarity"):format(Config.StarForge.Inputs)
-end
-
-local function rollBooster()
-	local total = 0
-	for _, b in Config.StarForge.Boosters do
-		total += b.Weight
-	end
-	local pick = math.random() * total
-	for _, b in Config.StarForge.Boosters do
-		pick -= b.Weight
-		if pick <= 0 then
-			return b
-		end
-	end
-	return Config.StarForge.Boosters[1]
-end
-
-local function applyBooster(player: Player, data, booster, fusedRarity: string): string
-	if booster.Kind == "Income" then
-		data.IncomeBoostMult = booster.Mult
-		data.IncomeBoostUntil = math.max(now(), data.IncomeBoostUntil or 0) + booster.Seconds
-	elseif booster.Kind == "Speed" then
-		data.SpeedBoostAmount = math.max(booster.Amount, data.SpeedBoostUntil > now() and data.SpeedBoostAmount or 0)
-		data.SpeedBoostUntil = math.max(now(), data.SpeedBoostUntil) + booster.Seconds
-		applySpeed(player)
-	elseif booster.Kind == "Comet" then
-		storeComet(player, fusedRarity)
-	end
-	return booster.Name
-end
-
-local function useForge(player: Player)
-	local profile = PlayerData.Get(player)
-	if not profile then
-		return
-	end
-	local data = profile.Data
-	if not (data.Built and data.Built.Forge) then
-		return
-	end
-	local f = data.Forge or {}
-	data.Forge = f
-	if f.ReadyAt then
-		if os.time() < f.ReadyAt then
-			Notify:FireClient(player, ("The forge is still burning: %d s left."):format(f.ReadyAt - os.time()))
-			return
-		end
-		local name = "Forged " .. f.Out
-		local message = storeComet(player, name)
-		if f.Booster then
-			message ..= "  Booster: " .. f.Booster .. "!"
-		end
-		data.Forge = nil
-		renderPlot(player)
-		refreshAttributes(player)
-		Fx:FireClient(player, "Upgrade")
-		Notify:FireClient(player, message, "Good")
-		return
-	end
-	local comet = carrying[player]
-	if not comet then
-		Notify:FireClient(player, (string.gsub(forgeText(data), "\n", ": ")))
-		return
-	end
-	local rarityName = comet:GetAttribute("Rarity") :: string?
-	if not rarityName then
-		return
-	end
-	local idx = Config.RarityIndex(rarityName)
-	if Config.IsForged(rarityName) then
-		Notify:FireClient(player, "A Forged Star can't be forged again.", "Bad")
-		return
-	elseif idx >= #Config.Rarities then
-		Notify:FireClient(player, "Singularity is already the top rarity.", "Bad")
-		return
-	elseif f.Rarity and f.Rarity ~= rarityName then
-		Notify:FireClient(player, ("The forge is loaded with %s comets. Bring %s, or place this one."):format(f.Rarity, f.Rarity), "Bad")
-		return
-	end
-	carrying[player] = nil
-	comet:Destroy()
-	applySpeed(player)
-	f.Rarity = rarityName
-	f.Count = (f.Count or 0) + 1
-	if f.Count >= Config.StarForge.Inputs then
-		local lv = forgeLevel(data)
-		local double = math.random() < lv.Double
-		f.Out = Config.Rarities[math.min(#Config.Rarities, idx + (double and 2 or 1))].Name
-		f.ReadyAt = os.time() + lv.Burn
-		f.Booster = math.random() < lv.Booster and applyBooster(player, data, rollBooster(), rarityName) or nil
-		f.Rarity, f.Count = nil, nil
-		local extra = (double and "  DOUBLE TIER-UP!" or "") .. (f.Booster and ("  Booster: " .. f.Booster .. "!") or "")
-		Notify:FireClient(player, ("Forging a Forged %s! Ready in %d s.%s"):format(f.Out, lv.Burn, extra), "Good")
-	else
-		Notify:FireClient(player, ("%d/%d %s comets in the forge."):format(f.Count, Config.StarForge.Inputs, rarityName), "Good")
-	end
-	renderPlot(player)
-	refreshAttributes(player)
-end
-
--- Deep Vault (Rebirth 7 wing): bank the comet you carry (safe from thieves, earns into the vault
--- with a growing multiplier, offline too), or press empty-handed to collect. Numbers: Config.DeepVault
-local function deepLevel(data)
-	return Config.DeepVault.Levels[upLevel(data, "Deep")] or Config.DeepVault.Levels[0]
-end
-
-local function deepBanked(data): number
-	local max = deepLevel(data).Max
-	local paid = data.DeepVaultPaid or 0
-	local stop = math.min(now(), paid + Config.DeepVault.CapHours * 3600)
-	local total = 0
-	for _, e in data.DeepVault or {} do
-		total += Config.DeepVaultEarned(Config.GetRarity(e.R).Rate, e.At, math.max(e.At, paid), stop, max)
-	end
-	return math.floor(total)
-end
-
-local function deepText(data): string
-	local vault = data.DeepVault or {}
-	local slots = deepLevel(data).Slots
-	if #vault == 0 then
-		return ("Deep Vault  0/%d\nBank a comet here"):format(slots)
-	end
-	return ("Deep Vault  %d/%d\n%s banked (E)"):format(#vault, slots, Config.FormatNumber(deepBanked(data)))
-end
-
-local function useDeep(player: Player)
-	local profile = PlayerData.Get(player)
-	if not profile then
-		return
-	end
-	local data = profile.Data
-	if not (data.Built and data.Built.Deep) then
-		return
-	end
-	data.DeepVault = data.DeepVault or {}
-	local vault = data.DeepVault
-	local comet = carrying[player]
-	if not comet then
-		local amount = deepBanked(data)
-		if amount <= 0 then
-			Notify:FireClient(player, "Carry a comet here to bank it in the Deep Vault. Banked comets are safe and earn more the longer they stay.")
-			return
-		end
-		earn(data, amount)
-		data.DeepVaultPaid = now()
-		refreshAttributes(player)
-		Fx:FireClient(player, "Upgrade")
-		Notify:FireClient(player, ("Collected %s Stardust from the Deep Vault!"):format(Config.FormatNumber(amount)), "Good")
-		return
-	end
-	local rarityName = comet:GetAttribute("Rarity") :: string?
-	if not rarityName then
-		return
-	end
-	local note = ""
-	if #vault == 0 then
-		data.DeepVaultPaid = now() -- nothing was earning, so the collect window starts now
-	elseif #vault >= deepLevel(data).Slots then
-		-- full: pay out what's banked, then swap out the worst comet if this one is better
-		local worst, worstRate = 1, math.huge
-		for i, e in vault do
-			local rate = Config.GetRarity(e.R).Rate
-			if rate < worstRate then
-				worst, worstRate = i, rate
-			end
-		end
-		if Config.GetRarity(rarityName).Rate <= worstRate then
-			Notify:FireClient(player, "The Deep Vault is full of better comets. Place this one on a pad.", "Bad")
-			return
-		end
-		local sold = vault[worst].R
-		local paid = deepBanked(data) + sellValue(sold)
-		earn(data, paid)
-		data.DeepVaultPaid = now()
-		table.remove(vault, worst)
-		note = ("  Swapped out a %s (+%s Stardust)."):format(sold, Config.FormatNumber(paid))
-	end
-	carrying[player] = nil
-	comet:Destroy()
-	applySpeed(player)
-	if not Config.IsForged(rarityName) then
-		data.Discovered[rarityName] = true
-	end
-	data.ResearchPoints = (data.ResearchPoints or 0) + Config.RarityIndex(rarityName)
-	table.insert(vault, { R = rarityName, At = now() })
-	refreshAttributes(player)
-	Fx:FireClient(player, "Upgrade")
-	Notify:FireClient(player, ("%s banked in the Deep Vault (%d/%d): safe from thieves.%s"):format(rarityName, #vault, deepLevel(data).Slots, note), "Good")
 end
 
 local function trySteal(thief: Player, owner: Player, padIndex: number, expected: string)
@@ -1869,6 +1432,64 @@ local function addLiftPrompts(plot, pad: BasePart)
 	end
 end
 
+-- Stations: a building part with an owner-only E prompt and an optional floating label.
+-- Systems register them by part name (ctx.Stations); renderBase wires them up.
+-- def = { Action, Object, Owner (for "This is X's <Owner>."), Use(player),
+--         Label = { Size, Offset, Color, MaxDistance?, Text? }?, Tick(player, data, plot, text)?, Every? }
+local stations = {}
+local function makeStation(player: Player, plot, data, p: Instance, def)
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = def.Action
+	prompt.ObjectText = def.Object
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = p
+	local text = nil
+	if def.Label then
+		local gui = Instance.new("BillboardGui")
+		gui.Size = def.Label.Size
+		gui.StudsOffset = def.Label.Offset
+		gui.MaxDistance = def.Label.MaxDistance or 80
+		gui.Parent = p
+		text = Instance.new("TextLabel")
+		text.Size = UDim2.fromScale(1, 1)
+		text.BackgroundTransparency = 1
+		text.TextScaled = true
+		text.Font = Enum.Font.GothamBlack
+		text.TextColor3 = def.Label.Color
+		text.TextStrokeTransparency = 0.1
+		text.Text = def.Label.Text or "Label"
+		text.Parent = gui
+	end
+	if def.Tick then
+		task.spawn(function()
+			while p.Parent do
+				def.Tick(player, data, plot, text)
+				task.wait(def.Every or 1)
+			end
+		end)
+	end
+	prompt.Triggered:Connect(function(who)
+		if who == player then
+			def.Use(who)
+		else
+			Notify:FireClient(who, ("This is %s's %s."):format(player.DisplayName, def.Owner))
+		end
+	end)
+end
+
+stations.LabTerminal = {
+	Action = "Research",
+	Object = "Research Lab",
+	Owner = "lab",
+	-- same look as the buy-button labels
+	Label = { Size = UDim2.fromOffset(180, 56), Offset = Vector3.new(0, 4.5, 0), MaxDistance = 60, Color = Color3.new(1, 1, 1), Text = "Research Lab\nPress E to research" },
+	Use = function(who: Player)
+		Fx:FireClient(who, "OpenLab")
+	end,
+}
+
 function renderBase(player: Player, animate: boolean?)
 	local plot = playerPlot[player]
 	local profile = PlayerData.Get(player)
@@ -1933,176 +1554,8 @@ function renderBase(player: Player, animate: boolean?)
 			p.CanQuery = not open
 		elseif string.match(p.Name, "^LiftPad%u$") and p:IsA("BasePart") and not p:FindFirstChildOfClass("ProximityPrompt") then
 			addLiftPrompts(plot, p)
-		elseif p.Name == "ForgeCore" and not p:FindFirstChildOfClass("ProximityPrompt") then
-			local prompt = Instance.new("ProximityPrompt")
-			prompt.ActionText = "Use forge"
-			prompt.ObjectText = "Star Forge"
-			prompt.HoldDuration = 0
-			prompt.MaxActivationDistance = 10
-			prompt.RequiresLineOfSight = false
-			prompt.Parent = p
-			local gui = Instance.new("BillboardGui")
-			gui.Size = UDim2.fromOffset(200, 56)
-			gui.StudsOffset = Vector3.new(0, 5, 0)
-			gui.MaxDistance = 80
-			gui.Parent = p
-			local text = Instance.new("TextLabel")
-			text.Size = UDim2.fromScale(1, 1)
-			text.BackgroundTransparency = 1
-			text.TextScaled = true
-			text.Font = Enum.Font.GothamBlack
-			text.TextColor3 = Color3.fromRGB(255, 200, 120)
-			text.TextStrokeTransparency = 0.1
-			text.Parent = gui
-			task.spawn(function()
-				while p.Parent do
-					text.Text = forgeText(data)
-					task.wait(1)
-				end
-			end)
-			prompt.Triggered:Connect(function(who)
-				if who == player then
-					useForge(who)
-				else
-					Notify:FireClient(who, ("This is %s's forge."):format(player.DisplayName))
-				end
-			end)
-		elseif p.Name == "RingConsole" and not p:FindFirstChildOfClass("ProximityPrompt") then
-			local prompt = Instance.new("ProximityPrompt")
-			prompt.ActionText = "Fire ring"
-			prompt.ObjectText = "Orbital Ring"
-			prompt.HoldDuration = 0
-			prompt.MaxActivationDistance = 10
-			prompt.RequiresLineOfSight = false
-			prompt.Parent = p
-			local gui = Instance.new("BillboardGui")
-			gui.Size = UDim2.fromOffset(220, 66)
-			gui.StudsOffset = Vector3.new(0, 4, 0)
-			gui.MaxDistance = 80
-			gui.Parent = p
-			local text = Instance.new("TextLabel")
-			text.Size = UDim2.fromScale(1, 1)
-			text.BackgroundTransparency = 1
-			text.TextScaled = true
-			text.Font = Enum.Font.GothamBlack
-			text.TextColor3 = Color3.fromRGB(150, 210, 255)
-			text.TextStrokeTransparency = 0.1
-			text.Parent = gui
-			-- the ring's 10 segments light up with the chain; all of them glow while it's active
-			local visuals = plot.UpgradeVisuals
-			task.spawn(function()
-				while p.Parent do
-					text.Text = ringText(player, data)
-					local lv = ringLevel(data)
-					local active = (data.RingUntil or 0) > now()
-					local lit = active and 10 or math.floor(ringChainCount(player, data) / lv.Links * 10)
-					for i = 1, 10 do
-						local seg = visuals:FindFirstChild("RingSeg" .. i)
-						if seg and seg:IsA("BasePart") then
-							seg.Material = i <= lit and Enum.Material.Neon or Enum.Material.Metal
-							seg.Color = i <= lit and (active and Color3.fromRGB(255, 220, 120) or Color3.fromRGB(120, 200, 255)) or BaseBuild.Palette.Steel
-						end
-					end
-					task.wait(0.5)
-				end
-			end)
-			prompt.Triggered:Connect(function(who)
-				if who == player then
-					useRing(who)
-				else
-					Notify:FireClient(who, ("This is %s's Orbital Ring."):format(player.DisplayName))
-				end
-			end)
-		elseif p.Name == "DeepDoor" and not p:FindFirstChildOfClass("ProximityPrompt") then
-			local prompt = Instance.new("ProximityPrompt")
-			prompt.ActionText = "Use vault"
-			prompt.ObjectText = "Deep Vault"
-			prompt.HoldDuration = 0
-			prompt.MaxActivationDistance = 10
-			prompt.RequiresLineOfSight = false
-			prompt.Parent = p
-			local gui = Instance.new("BillboardGui")
-			gui.Size = UDim2.fromOffset(220, 60)
-			gui.StudsOffset = Vector3.new(0, 12.5, 0) -- clear of the bunker roof
-			gui.MaxDistance = 80
-			gui.Parent = p
-			local text = Instance.new("TextLabel")
-			text.Size = UDim2.fromScale(1, 1)
-			text.BackgroundTransparency = 1
-			text.TextScaled = true
-			text.Font = Enum.Font.GothamBlack
-			text.TextColor3 = Color3.fromRGB(255, 210, 110)
-			text.TextStrokeTransparency = 0.1
-			text.Parent = gui
-			-- one lamp per slot: lit in the banked comet's colour
-			local visuals = plot.UpgradeVisuals
-			task.spawn(function()
-				while p.Parent do
-					text.Text = deepText(data)
-					local vault = data.DeepVault or {}
-					for i = 1, 8 do
-						local lamp = visuals:FindFirstChild("DeepSlot" .. i)
-						if lamp and lamp:IsA("BasePart") then
-							local e = vault[i]
-							lamp.Material = e and Enum.Material.Neon or Enum.Material.Metal
-							lamp.Color = e and Config.GetRarity(e.R).Color or (i <= deepLevel(data).Slots and BaseBuild.Palette.Steel or BaseBuild.Palette.Dark)
-						end
-					end
-					task.wait(1)
-				end
-			end)
-			prompt.Triggered:Connect(function(who)
-				if who == player then
-					useDeep(who)
-				else
-					Notify:FireClient(who, ("This is %s's Deep Vault."):format(player.DisplayName))
-				end
-			end)
-		elseif p.Name == "GreatPier" and not p:FindFirstChildOfClass("ProximityPrompt") then
-			local prompt = Instance.new("ProximityPrompt")
-			prompt.ActionText = "Scope rivals"
-			prompt.ObjectText = "Star Scope"
-			prompt.HoldDuration = 0
-			prompt.MaxActivationDistance = 10
-			prompt.RequiresLineOfSight = false
-			prompt.Parent = p
-			prompt.Triggered:Connect(function(who)
-				if who == player then
-					useScope(who)
-				else
-					Notify:FireClient(who, ("This is %s's Star Scope."):format(player.DisplayName))
-				end
-			end)
-		elseif p.Name == "LabTerminal" and not p:FindFirstChildOfClass("ProximityPrompt") then
-			local prompt = Instance.new("ProximityPrompt")
-			prompt.ActionText = "Research"
-			prompt.ObjectText = "Research Lab"
-			prompt.HoldDuration = 0
-			prompt.MaxActivationDistance = 10
-			prompt.RequiresLineOfSight = false
-			prompt.Parent = p
-			-- same look as the buy-button labels
-			local gui = Instance.new("BillboardGui")
-			gui.Size = UDim2.fromOffset(180, 56)
-			gui.StudsOffset = Vector3.new(0, 4.5, 0)
-			gui.MaxDistance = 60
-			gui.Parent = p
-			local text = Instance.new("TextLabel")
-			text.Size = UDim2.fromScale(1, 1)
-			text.BackgroundTransparency = 1
-			text.TextScaled = true
-			text.Font = Enum.Font.GothamBlack
-			text.TextColor3 = Color3.new(1, 1, 1)
-			text.TextStrokeTransparency = 0.1
-			text.Text = "Research Lab\nPress E to research"
-			text.Parent = gui
-			prompt.Triggered:Connect(function(who)
-				if who == player then
-					Fx:FireClient(who, "OpenLab")
-				else
-					Notify:FireClient(who, ("This is %s's lab."):format(player.DisplayName))
-				end
-			end)
+		elseif stations[p.Name] and not p:FindFirstChildOfClass("ProximityPrompt") then
+			makeStation(player, plot, data, p, stations[p.Name])
 		end
 	end
 
@@ -2712,7 +2165,7 @@ local function doRebirth(player: Player, data)
 		end
 	end
 	BaseBuild.ApplyStart(data, start) -- Quick Rebuild research
-	ringChain[player] = nil
+	Events.Rebirth:Fire(player)
 	renderPlot(player)
 	applySpeed(player)
 	local plot = playerPlot[player]
@@ -2918,8 +2371,6 @@ local function handleRequest(player: Player, action: unknown, arg: unknown, arg2
 	elseif action == "TutorialDone" then
 		data.TutorialDone = true
 		funnel(player, 4, "Tutorial done")
-	elseif action == "ScopeMark" then
-		scopeMarkRequest(player, arg)
 	elseif not Net.Dispatch(player, action, arg, arg2) then
 		return -- nobody handles it
 	end
@@ -3351,10 +2802,7 @@ local function onPlayerRemoving(player: Player)
 	bonkReady[player] = nil
 	freeShieldUntil[player] = nil
 	freeShieldReady[player] = nil
-	ringChain[player] = nil
-	scopeMark[player] = nil
-	scopeReady[player] = nil
-	scopeLast[player] = nil
+	Events.PlayerRemoving:Fire(player)
 
 	PlayerData.Release(player)
 	-- the last other player left: PvP bounties swap for ones that can be done alone (after a
@@ -3394,18 +2842,7 @@ function startShower(byName: string?)
 		notifyAll("METEOR SHOWER! Better odds for rare comets!", "Big")
 	end
 	Fx:FireAllClients("Shower")
-	-- open the Shower Scanner for this shower
-	local cfg = Config.Scanner
-	local run = { Until = now() + cfg.Window, Goal = math.clamp(cfg.PerPlayer * #Players:GetPlayers(), cfg.MinGoal, cfg.MaxGoal), Progress = 0, Done = false, Who = {} }
-	scanner = run
-	Workspace:SetAttribute("ScannerGoal", run.Goal)
-	Workspace:SetAttribute("ScannerProgress", 0)
-	Workspace:SetAttribute("ScannerUntil", run.Until)
-	task.delay(cfg.Window, function()
-		if scanner == run and not run.Done then
-			notifyAll(("The Shower Scanner got %d/%d. Try again next shower!"):format(run.Progress, run.Goal))
-		end
-	end)
+	Events.ShowerStarted:Fire()
 	for i = 1, Config.ShowerCount do
 		task.delay(i * 0.5, spawnComet, Config.ShowerLuck, true)
 	end
@@ -3444,13 +2881,27 @@ local ctx = {
 	Map = Map,
 	Net = Net,
 	AdminApi = AdminApi,
-	Events = Signal.Bus(),
+	Events = Events,
 	Notify = Notify,
 	Fx = Fx,
 	NotifyAll = notifyAll,
 	Track = track,
 	SpawnComet = spawnComet,
 	RefreshAttributes = refreshAttributes,
+	IncomeRate = incomeRate,
+	Earn = earn,
+	BumpStat = bumpStat,
+	Record = record,
+	UpLevel = upLevel,
+	IsShielded = isShielded,
+	GetRoot = getRoot,
+	ApplySpeed = applySpeed,
+	StoreComet = storeComet,
+	SellValue = sellValue,
+	RenderPlot = renderPlot,
+	Carrying = carrying,
+	Stations = stations,
+	DepositHooks = depositHooks,
 }
 
 local systems = {}
