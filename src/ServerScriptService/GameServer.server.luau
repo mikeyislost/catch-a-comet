@@ -3379,6 +3379,7 @@ end
 game:BindToClose(function()
 	for _, player in Players:GetPlayers() do
 		task.spawn(PlayerData.Save, player, true) -- release the lock: the server is closing
+	end
 	task.wait(3)
 end)
 
