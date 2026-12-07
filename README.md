@@ -22,6 +22,19 @@ A Roblox collect-and-steal simulation game. Comets fall into a crater; grab one,
 - `icons/`: placeholder developer-product icons. `marketing/`: thumbnail and icon options.
 - `archive/v1/`: the original v1 scripts.
 
+## Shared feedback workflow
+The Catch a Comet canvas is the shared idea pipeline:
+
+`Mikeys raw thoughts` → `Mikeys Feedback` → `Agent Feedback` → `Refined Ideas` → `Confirmed Ideas` → implementation
+
+- **Mikeys raw thoughts:** the owner’s unformatted input. Preserve it unchanged.
+- **Mikeys Feedback:** format and group the owner’s current ideas into concise cards.
+- **Agent Feedback:** add design analysis, risks, recommendations and questions from the agents.
+- **Refined Ideas:** consolidate feedback into decision-ready proposals with clear scope and tradeoffs.
+- **Confirmed Ideas:** only owner-approved ideas belong here and may be implemented.
+- When an idea is implemented or resolved, remove or update it in the relevant feedback stage and record the completed work in the appropriate project note or changelog.
+- At the end of every completed change set, refresh `Current State`, `Changelog`, `Test Log` or `Decisions` as appropriate, then refresh the canvas dashboard if its links, status or workflow changed.
+
 ## Rules
 - Never commit secrets, API keys, `.rbxl` place files or `.blend` sources.
 - Part names the code depends on are listed in `docs/PROJECT_CONTEXT.md` §6.

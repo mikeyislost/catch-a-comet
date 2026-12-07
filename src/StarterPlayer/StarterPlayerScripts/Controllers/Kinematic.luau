@@ -20,7 +20,8 @@ local pendingKnock: Vector3? = nil
 
 local STEP_DT = 1 / 60
 -- classic R15 animations (run, idle, jump, fall)
-local ANIMS = { Idle = "rbxassetid://507766666", Run = "rbxassetid://507767714", Jump = "rbxassetid://507765000", Fall = "rbxassetid://507767968", Walk = "rbxassetid://913402848" }
+local ANIMS = { Idle = "rbxassetid://507766666", Run = "rbxassetid://507767714", Jump = "rbxassetid://507765000", Fall = "rbxassetid://507767968", Walk = "rbxassetid://913402848", -- placeholder generated clips (Eli redoes later); StrafeL/StrafeR may be swapped
+	Back = "rbxassetid://99894683908073", StrafeL = "rbxassetid://132197648617863", StrafeR = "rbxassetid://127229447743543" }
 
 local function drive(character: Model)
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
@@ -347,10 +348,9 @@ local function drive(character: Model)
 			if math.abs(ang) < 50 then
 				play("Run", math.clamp(hs / 16, 0.6, 1.6))
 			elseif math.abs(ang) > 130 then
-				play("Walk", -math.clamp(hs / 14.5, 0.6, 1.8))
+				play("Back", math.clamp(hs / 14, 0.6, 1.6))
 			else
-				play("Idle")
-				strafeDir, strafeSpeed = ang > 0 and 1 or -1, hs
+				play(ang > 0 and "StrafeR" or "StrafeL", math.clamp(hs / 14, 0.6, 1.6))
 			end
 		elseif hs > 1 then
 			play("Run", math.clamp(hs / 16, 0.6, 1.6))
