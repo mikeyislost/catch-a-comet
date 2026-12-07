@@ -59,7 +59,7 @@ end
 local function deco(props): Part
 	local p = part(props)
 	p.CanCollide = props.CanCollide == true
-	p.CanQuery = false
+	p.CanQuery = p.CanCollide -- solid decor must be raycastable, or the kinematic mover and camera pass through it
 	p.CanTouch = false
 	return p
 end
@@ -74,11 +74,11 @@ end
 local function wedge(props): WedgePart
 	local p = Instance.new("WedgePart")
 	p.Anchored = true
-	p.CanQuery = false
 	p.CanTouch = false
 	for k, v in props do
 		(p :: any)[k] = v
 	end
+	p.CanQuery = p.CanCollide
 	return p
 end
 
