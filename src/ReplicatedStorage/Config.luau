@@ -145,8 +145,8 @@ Config.Movement = {
 		AirAccel = 0.35,      -- seconds to change speed in the air (ground uses RunAccel/CarryAccel)
 		MaxFall = 160,        -- terminal speed
 		Turn = 16,            -- body turn smoothing (higher = snappier)
-		StrafeSpeed = 0.7,    -- shift lock: sideways speed as a fraction of run speed
-		BackSpeed = 0.5,      -- shift lock: backwards speed as a fraction of run speed
+		StrafeSpeed = 0.5,    -- shift lock: sideways speed as a fraction of run speed
+		BackSpeed = 0.35,     -- shift lock: backwards speed as a fraction of run speed
 		LedgeReach = 1.2,     -- how far in front of the body a ledge is looked for
 		LedgeMin = 3.0,       -- ledge top must be this far above the feet to grab (studs)
 		LedgeMax = 4.6,       -- ...and at most this far (higher ledges are too tall)

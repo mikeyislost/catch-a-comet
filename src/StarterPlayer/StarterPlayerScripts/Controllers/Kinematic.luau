@@ -67,6 +67,7 @@ local function drive(character: Model)
 	local hipL, hipR, kneeL, kneeR, waist -- found on first use: the limbs can arrive after the character
 	local strafeDir, strafeSmooth, strafePhase, strafeSpeed = 0, 0, 0, 0
 	local lockedNow = false
+	local twist, twistGoal = 0, 0 -- shift lock: the body angles into forward diagonals (radians, drawn only)
 	local current
 	local function play(name: string, speed: number?)
 		local track = tracks[name]
@@ -359,12 +360,13 @@ local function drive(character: Model)
 		else
 			smoothY = drawFeet.Y
 		end
+		drawFace = CFrame.Angles(0, -twist, 0):VectorToWorldSpace(drawFace)
 		local at = Vector3.new(drawFeet.X, smoothY + footOffset, drawFeet.Z)
 		root.CFrame = CFrame.lookAt(at, at + drawFace)
 		root.AssemblyLinearVelocity = shown
 		root.AssemblyAngularVelocity = Vector3.zero
 		local hs = (vel * Vector3.new(1, 0, 1)).Magnitude
-		strafeDir = 0
+		strafeDir, twistGoal = 0, 0
 		if not grounded then
 			setBlend(nil, hs, dt)
 			play(vel.Y > 0 and "Jump" or "Fall")
@@ -382,6 +384,10 @@ local function drive(character: Model)
 				for name, v in wt do
 					wt[name] = v / sum
 				end
+				local ang = math.atan2(rt, fz)
+				if math.abs(ang) < math.pi / 2 then
+					twistGoal = math.rad(25) * math.sin(2 * ang) -- 0 straight and sideways, most at 45 degrees
+				end
 				setBlend(wt, hs, dt)
 			else
 				setBlend({ Run = 1 }, hs, dt)
@@ -390,6 +396,7 @@ local function drive(character: Model)
 			setBlend(nil, hs, dt)
 			play("Idle")
 		end
+		twist += (twistGoal - twist) * (1 - math.exp(-dt * 10))
 	end)
 	-- Stepped is the one signal that runs before the animator applies, so the bend lands on this frame's pose
 	local overlay = RunService.Stepped:Connect(function(_, dt)
