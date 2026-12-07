@@ -97,6 +97,7 @@ local function drive(character: Model)
 	local climbFrom, climbTo = Vector3.zero, Vector3.zero
 	local acc, lastFilter = 0, os.clock()
 	local shown = Vector3.zero
+	local prevFeet, prevFace, smoothY = feet, face, feet.Y -- render interpolation between fixed steps
 
 	local function cast(origin: Vector3, size: Vector3, dir: Vector3)
 		return workspace:Blockcast(CFrame.new(origin), size, dir, params)
@@ -285,6 +286,7 @@ local function drive(character: Model)
 		local before, steps = feet, 0
 		while acc >= STEP_DT do
 			acc -= STEP_DT
+			prevFeet, prevFace = feet, face
 			simulate(STEP_DT)
 			steps += 1
 		end
@@ -292,7 +294,22 @@ local function drive(character: Model)
 			-- velocity from what we really moved: pushing into a wall must not shove the root through it
 			shown = (feet - before) / (steps * STEP_DT)
 		end
-		root.CFrame = CFrame.lookAt(feet + Vector3.new(0, footOffset, 0), feet + Vector3.new(0, footOffset, 0) + face)
+		-- draw between the last two 60 Hz states so high refresh rates stay smooth
+		local alpha = acc / STEP_DT
+		local drawFeet = (feet - prevFeet).Magnitude > 6 and feet or prevFeet:Lerp(feet, alpha)
+		local drawFace = prevFace:Lerp(face, alpha)
+		if drawFace.Magnitude < 0.01 then
+			drawFace = face
+		end
+		-- stepping up a ledge moves the feet at once; ease the drawn height so the body does not pop
+		local dy = drawFeet.Y - smoothY
+		if grounded and math.abs(dy) < 1.5 then
+			smoothY += dy * (1 - math.exp(-dt * 30))
+		else
+			smoothY = drawFeet.Y
+		end
+		local at = Vector3.new(drawFeet.X, smoothY + footOffset, drawFeet.Z)
+		root.CFrame = CFrame.lookAt(at, at + drawFace)
 		root.AssemblyLinearVelocity = shown
 		root.AssemblyAngularVelocity = Vector3.zero
 		local hs = (vel * Vector3.new(1, 0, 1)).Magnitude
