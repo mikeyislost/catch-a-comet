@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CameraRig = require(script.Parent.CameraRig)
 
 local Kinematic = {}
 
@@ -184,7 +185,12 @@ local function drive(character: Model)
 		local maxChange = speed * dt / math.max(time, 0.001)
 		hv = diff.Magnitude <= maxChange and want or hv + diff.Unit * maxChange
 		vel = Vector3.new(hv.X, vel.Y, hv.Z)
-		if dir.Magnitude > 0.05 then
+		local lockDir = CameraRig.LockedFacing()
+		if lockDir then
+			-- shift lock: face where the camera looks, strafing included
+			face = face:Lerp(lockDir, 1 - math.exp(-dt * kin.Turn * 2))
+			face = face.Magnitude > 0.01 and face.Unit or lockDir
+		elseif dir.Magnitude > 0.05 then
 			local d = (dir * Vector3.new(1, 0, 1)).Unit
 			face = face:Lerp(d, 1 - math.exp(-dt * kin.Turn))
 			face = face.Magnitude > 0.01 and face.Unit or d
@@ -292,7 +298,8 @@ local function drive(character: Model)
 		end
 		if steps > 0 then
 			-- velocity from what we really moved: pushing into a wall must not shove the root through it
-			shown = (feet - before) / (steps * STEP_DT)
+			local moved = (feet - before) / (steps * STEP_DT)
+			shown = Vector3.new(moved.X, vel.Y, moved.Z) -- a step-up pop must not become upward speed
 		end
 		-- draw between the last two 60 Hz states so high refresh rates stay smooth
 		local alpha = acc / STEP_DT

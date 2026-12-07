@@ -133,7 +133,7 @@ Config.Movement = {
 	Kin = {
 		Width = 2,            -- body box width (studs)
 		Height = 5,           -- body box height from the feet
-		StepHeight = 1,       -- ledges up to this high are walked up
+		StepHeight = 1.6,     -- ledges up to this high are walked up (plot pads stand 1.4 above the floor)
 		SnapDown = 0.6,       -- stay glued to ground that drops away by this much
 		Skin = 0.03,          -- gap kept from surfaces
 		MinGroundY = 0.6,     -- surface normal.Y needed to stand on it (about 53 degrees)
@@ -156,10 +156,12 @@ Config.Movement = {
 	-- Our own third-person camera (Controllers/CameraRig). OFF = Roblox's default camera. Works with or without Kinematic.
 	CustomCamera = false,
 	Cam = {
-		Distance = 14,        -- starting distance behind the character (studs)
+		Distance = 11,        -- starting distance behind the character (studs)
 		MinDistance = 4,
-		Height = 2.4,         -- look-at point above the root
-		Pitch = -12,          -- starting pitch (degrees, negative looks down)
+		Height = 2.2,         -- look-at point above the root
+		Shoulder = 1.6,       -- camera slides this far to the right so the character sits left of centre
+		ShoulderLock = 2.4,   -- same, while shift lock is on
+		Pitch = -10,          -- starting pitch (degrees, negative looks down)
 		PitchMin = -75,
 		PitchMax = 60,
 		FollowXZ = 40,        -- how tightly the camera follows sideways (higher = tighter)
@@ -172,7 +174,7 @@ Config.Movement = {
 		ZoomStep = 2,         -- studs per wheel click
 		Radius = 0.45,        -- camera collision sphere
 		PushOut = 12,         -- how fast the camera eases back out after a wall blocked it
-		FovBase = 70,
+		FovBase = 68,
 		FovRun = 6,           -- extra degrees at full speed
 	},
 }
