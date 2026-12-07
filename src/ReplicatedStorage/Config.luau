@@ -126,6 +126,7 @@ Config.Movement = {
 	CarryAccel = 0.35,     -- a carried comet makes you heavier to start and stop
 	CarryDecel = 0.3,
 	JumpVelocity = 53,     -- studs/s upward, about the default 7.2 stud jump
+	RideExtra = 0,         -- GroundController.GroundOffset = Humanoid.HipHeight + this; root stands at the default Humanoid height (the controller default of 1 sinks the feet ~1 stud)
 	KnockedTime = 1.2,     -- input is ignored this long after a bonk (matches the old ragdoll)
 }
 

@@ -87,10 +87,11 @@ local function buildController(character: Model)
 	manager.Parent = character
 	local ground = Instance.new("GroundController")
 	ground.AccelerationTime, ground.DecelerationTime = cfg.RunAccel, cfg.RunDecel
+	ground.GroundOffset = humanoid.HipHeight + cfg.RideExtra
 	ground.Parent = manager
 	Instance.new("AirController").Parent = manager
 	local floor = Instance.new("ControllerPartSensor")
-	floor.Name, floor.SensorMode, floor.SearchDistance = "GroundSensor", Enum.SensorMode.Floor, 2.5
+	floor.Name, floor.SensorMode, floor.SearchDistance = "GroundSensor", Enum.SensorMode.Floor, ground.GroundOffset + 1.5
 	floor.Parent = root
 	manager.GroundSensor = floor
 	manager.ActiveController = ground
