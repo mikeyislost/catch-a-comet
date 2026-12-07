@@ -106,7 +106,7 @@ function Movement.Init(c)
 	end)
 	ctx.AdminApi.MovementFlags = Movement.Flags
 
-	if ctx.Config.Movement.Custom then
+	if ctx.Config.Movement.Custom and not ctx.Config.Movement.Kinematic then
 		local function watch(player: Player)
 			if player.Character then
 				task.spawn(buildController, player.Character)

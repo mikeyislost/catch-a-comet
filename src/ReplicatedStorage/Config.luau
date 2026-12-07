@@ -128,6 +128,24 @@ Config.Movement = {
 	JumpVelocity = 53,     -- studs/s upward, about the default 7.2 stud jump
 	RideExtra = 0,         -- GroundController.GroundOffset = Humanoid.HipHeight + this; root stands at the default Humanoid height (the controller default of 1 sinks the feet ~1 stud)
 	KnockedTime = 1.2,     -- input is ignored this long after a bonk (matches the old ragdoll)
+	-- Route 2: our own kinematic controller with shape-cast collision (Controllers/Kinematic). OFF by default.
+	Kinematic = false,
+	Kin = {
+		Width = 2,            -- body box width (studs)
+		Height = 5,           -- body box height from the feet
+		StepHeight = 1,       -- ledges up to this high are walked up
+		SnapDown = 0.6,       -- stay glued to ground that drops away by this much
+		Skin = 0.03,          -- gap kept from surfaces
+		MinGroundY = 0.6,     -- surface normal.Y needed to stand on it (about 53 degrees)
+		Gravity = 196.2,      -- going up
+		FallGravity = 330,    -- going down (heavier = less floaty)
+		JumpCut = 0.45,       -- releasing jump while rising keeps this much of the rise speed
+		Coyote = 0.1,         -- seconds you can still jump after leaving a ledge
+		JumpBuffer = 0.1,     -- seconds an early jump press is remembered
+		AirAccel = 0.35,      -- seconds to change speed in the air (ground uses RunAccel/CarryAccel)
+		MaxFall = 160,        -- terminal speed
+		Turn = 16,            -- body turn smoothing (higher = snappier)
+	},
 }
 
 -- Bases ---------------------------------------------------------------------

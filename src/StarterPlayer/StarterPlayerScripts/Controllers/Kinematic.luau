@@ -1,0 +1,287 @@
+-- Kinematic (ModuleScript in StarterPlayerScripts.Controllers)
+-- Route 2 of Movement Research: our own character mover. Roblox's physics does not move or collide
+-- the character; we sweep a box with Workspace:Blockcast (collide and slide, step up, ground snap)
+-- at a fixed 60 Hz and write the result to the root part. Humanoid stays for looks, health and
+-- the Animator. Thumbstick and keys come through Humanoid.MoveDirection. Off unless
+-- Config.Movement.Kinematic is true.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Kinematic = {}
+
+local player = Players.LocalPlayer
+local cfg, kin
+local knockedUntil = 0
+local pendingKnock: Vector3? = nil
+
+local STEP_DT = 1 / 60
+-- classic R15 animations (run, idle, jump, fall)
+local ANIMS = { Idle = "rbxassetid://507766666", Run = "rbxassetid://507767714", Jump = "rbxassetid://507765000", Fall = "rbxassetid://507767968" }
+
+local function drive(character: Model)
+	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
+	local root = character:WaitForChild("HumanoidRootPart") :: BasePart
+	humanoid.EvaluateStateMachine = false
+	for _, part in character:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.CanCollide = false -- our own collision now
+		end
+	end
+	local footOffset = humanoid.HipHeight + root.Size.Y / 2
+	local w, h, skin, step = kin.Width, kin.Height, kin.Skin, kin.StepHeight
+
+	-- animations: the stock Animate script listens to Humanoid states, which are off now
+	local animate = character:FindFirstChild("Animate")
+	if animate and animate:IsA("LocalScript") then
+		animate.Enabled = false
+	end
+	local animator = humanoid:WaitForChild("Animator") :: Animator
+	for _, track in animator:GetPlayingAnimationTracks() do
+		track:Stop(0)
+	end
+	local tracks = {}
+	for name, id in ANIMS do
+		local anim = Instance.new("Animation")
+		anim.AnimationId = id
+		local ok, track = pcall(function()
+			return animator:LoadAnimation(anim)
+		end)
+		if ok then
+			track.Priority = Enum.AnimationPriority.Movement
+			track.Looped = name ~= "Jump"
+			tracks[name] = track
+		end
+	end
+	local current
+	local function play(name: string, speed: number?)
+		local track = tracks[name]
+		if not track then
+			return
+		end
+		if current ~= name then
+			if current and tracks[current] then
+				tracks[current]:Stop(0.15)
+			end
+			track:Play(0.15)
+			current = name
+		end
+		track:AdjustSpeed(speed or 1)
+	end
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.RespectCanCollide = true
+	local function refreshFilter()
+		local list = {}
+		for _, p in Players:GetPlayers() do
+			if p.Character then
+				table.insert(list, p.Character) -- players walk through each other
+			end
+		end
+		params.FilterDescendantsInstances = list
+	end
+	refreshFilter()
+
+	local feet = root.Position - Vector3.new(0, footOffset, 0)
+	local vel = Vector3.zero
+	local grounded, coyote, buffer = false, 0, 0
+	local face = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	face = face.Magnitude > 0 and face.Unit or Vector3.new(0, 0, -1)
+	local jumpHeld, cut = false, false
+	local acc, lastFilter = 0, os.clock()
+
+	local function cast(origin: Vector3, size: Vector3, dir: Vector3)
+		return workspace:Blockcast(CFrame.new(origin), size, dir, params)
+	end
+
+	-- horizontal collide and slide with the body box lifted by the step height
+	local function slide(from: Vector3, delta: Vector3): Vector3
+		local pos, remaining = from, delta
+		for _ = 1, 3 do
+			local len = remaining.Magnitude
+			if len < 1e-4 then
+				break
+			end
+			local hit = cast(pos + Vector3.new(0, step + (h - step) / 2, 0), Vector3.new(w, h - step, w), remaining)
+			if not hit then
+				pos += remaining
+				break
+			end
+			local dir = remaining / len
+			local move = math.max(hit.Distance - skin, 0)
+			pos += dir * move
+			local n = Vector3.new(hit.Normal.X, 0, hit.Normal.Z)
+			if n.Magnitude < 1e-3 then
+				break
+			end
+			n = n.Unit
+			local left = remaining - dir * move
+			remaining = left - n * left:Dot(n)
+		end
+		return pos
+	end
+
+	local flat = Vector3.new(w - 0.2, 0.2, w - 0.2)
+	local function simulate(dt: number)
+		local carry = player:GetAttribute("Carrying") == true
+		local knocked = os.clock() < knockedUntil
+		if pendingKnock then
+			vel, grounded, pendingKnock = pendingKnock, false, nil
+		end
+		-- horizontal velocity toward the wanted velocity
+		local dir = knocked and Vector3.zero or humanoid.MoveDirection
+		local speed = humanoid.WalkSpeed
+		local want = dir * speed
+		local hv = Vector3.new(vel.X, 0, vel.Z)
+		local time
+		if grounded and not knocked then
+			if want.Magnitude > 0.1 then
+				time = carry and cfg.CarryAccel or cfg.RunAccel
+			else
+				time = carry and cfg.CarryDecel or cfg.RunDecel
+			end
+		else
+			time = knocked and 1.2 or kin.AirAccel
+		end
+		local diff = want - hv
+		local maxChange = speed * dt / math.max(time, 0.001)
+		hv = diff.Magnitude <= maxChange and want or hv + diff.Unit * maxChange
+		vel = Vector3.new(hv.X, vel.Y, hv.Z)
+		if dir.Magnitude > 0.05 then
+			local d = (dir * Vector3.new(1, 0, 1)).Unit
+			face = face:Lerp(d, 1 - math.exp(-dt * kin.Turn))
+			face = face.Magnitude > 0.01 and face.Unit or d
+		end
+
+		-- jump (coyote time and buffer); releasing early cuts the rise
+		buffer = math.max(buffer - dt, 0)
+		if not grounded then
+			coyote = math.max(coyote - dt, 0)
+		end
+		if buffer > 0 and (grounded or coyote > 0) and not knocked then
+			vel = Vector3.new(vel.X, cfg.JumpVelocity, vel.Z)
+			grounded, coyote, buffer, cut = false, 0, 0, false
+		end
+		if not jumpHeld and vel.Y > 0 and not cut and not grounded then
+			vel = Vector3.new(vel.X, vel.Y * kin.JumpCut, vel.Z)
+			cut = true
+		end
+		if not grounded then
+			local g = vel.Y > 0 and kin.Gravity or kin.FallGravity
+			vel = Vector3.new(vel.X, math.max(vel.Y - g * dt, -kin.MaxFall), vel.Z)
+		end
+
+		feet = slide(feet, Vector3.new(vel.X, 0, vel.Z) * dt)
+
+		-- vertical
+		local landed = false
+		if grounded and vel.Y <= 0 then
+			-- walk up steps and stay glued to the ground in one cast down from step height
+			local hit = cast(feet + Vector3.new(0, step + 0.1, 0), flat, Vector3.new(0, -(step + kin.SnapDown), 0))
+			if hit and hit.Normal.Y >= kin.MinGroundY then
+				feet = Vector3.new(feet.X, feet.Y + step - hit.Distance + skin, feet.Z)
+				vel = Vector3.new(vel.X, 0, vel.Z)
+				landed = true
+			end
+		else
+			local dy = vel.Y * dt
+			if dy < 0 then
+				local hit = cast(feet + Vector3.new(0, 0.1, 0), flat, Vector3.new(0, dy, 0))
+				if hit then
+					feet -= Vector3.new(0, math.max(hit.Distance - skin, 0), 0)
+					if hit.Normal.Y >= kin.MinGroundY then
+						landed = true
+					end
+					vel = Vector3.new(vel.X, 0, vel.Z)
+				else
+					feet += Vector3.new(0, dy, 0)
+				end
+			elseif dy > 0 then
+				local hit = cast(feet + Vector3.new(0, h - 0.1, 0), flat, Vector3.new(0, dy, 0))
+				if hit then
+					feet += Vector3.new(0, math.max(hit.Distance - skin, 0), 0)
+					vel = Vector3.new(vel.X, 0, vel.Z)
+				else
+					feet += Vector3.new(0, dy, 0)
+				end
+			end
+		end
+		if landed then
+			grounded, coyote = true, kin.Coyote
+		elseif grounded then
+			grounded, coyote = false, kin.Coyote -- walked off a ledge
+		end
+	end
+
+	local beat = RunService.Heartbeat:Connect(function(dt)
+		if not character.Parent or humanoid.Health <= 0 then
+			return
+		end
+		if os.clock() - lastFilter > 0.5 then
+			lastFilter = os.clock()
+			refreshFilter()
+		end
+		acc = math.min(acc + dt, STEP_DT * 4)
+		while acc >= STEP_DT do
+			acc -= STEP_DT
+			simulate(STEP_DT)
+		end
+		root.CFrame = CFrame.lookAt(feet + Vector3.new(0, footOffset, 0), feet + Vector3.new(0, footOffset, 0) + face)
+		root.AssemblyLinearVelocity = vel
+		root.AssemblyAngularVelocity = Vector3.zero
+		local hs = (vel * Vector3.new(1, 0, 1)).Magnitude
+		if not grounded then
+			play(vel.Y > 0 and "Jump" or "Fall")
+		elseif hs > 1 then
+			play("Run", math.clamp(hs / 16, 0.6, 1.6))
+		else
+			play("Idle")
+		end
+	end)
+	local pressed = UserInputService.JumpRequest:Connect(function()
+		buffer, jumpHeld = kin.JumpBuffer, true
+	end)
+	local released = UserInputService.InputEnded:Connect(function(input)
+		if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonA then
+			jumpHeld = false
+		end
+	end)
+	-- touch has no key release: treat a tap as a short hold
+	local touch = UserInputService.JumpRequest:Connect(function()
+		if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
+			task.delay(0.18, function()
+				jumpHeld = false
+			end)
+		end
+	end)
+	character.Destroying:Once(function()
+		beat:Disconnect()
+		pressed:Disconnect()
+		released:Disconnect()
+		touch:Disconnect()
+	end)
+end
+
+function Kinematic.Init(ctx)
+	cfg = ctx.Config.Movement
+	kin = cfg.Kin
+	if not cfg.Kinematic then
+		return
+	end
+	ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Knockback").OnClientEvent:Connect(function(velocity: Vector3)
+		knockedUntil = os.clock() + cfg.KnockedTime
+		pendingKnock = velocity
+	end)
+	local function onCharacter(character: Model)
+		task.spawn(drive, character)
+	end
+	player.CharacterAdded:Connect(onCharacter)
+	if player.Character then
+		onCharacter(player.Character)
+	end
+end
+
+return Kinematic

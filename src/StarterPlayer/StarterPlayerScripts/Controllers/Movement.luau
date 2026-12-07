@@ -59,7 +59,7 @@ end
 
 function Movement.Init(ctx)
 	cfg = ctx.Config.Movement
-	if not cfg.Custom then
+	if not cfg.Custom or cfg.Kinematic then
 		return
 	end
 	-- the existing Knockback handler flings the character; here we just stop steering for a moment
