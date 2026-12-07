@@ -111,6 +111,15 @@ Config.CarrySpeedMultiplier = 0.7 -- carriers walk at 70% speed (tension on the 
 Config.BonkRange = 8
 Config.BonkCooldown = 1.2
 Config.BonkKnockback = 70
+-- Movement check (Systems/Movement): how fast a character may really move, from the server's WalkSpeed
+Config.Movement = {
+	CheckEvery = 1,        -- seconds between position samples (longer windows smooth out lag bursts)
+	SpeedMargin = 1.5,     -- allowed = WalkSpeed x margin + slack (laggy and mobile players)
+	SpeedSlack = 6,
+	KnockbackGrace = 2.5,  -- no checks this long after a bonk (client ragdoll is 1.2 s)
+	LiftGrace = 2,         -- no checks this long after a lift teleport
+	Enforce = false,       -- false = log only; true = rubber-band the player back
+}
 
 -- Bases ---------------------------------------------------------------------
 

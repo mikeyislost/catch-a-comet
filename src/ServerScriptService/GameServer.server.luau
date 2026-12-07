@@ -18,7 +18,7 @@ local Net = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Net")
 local Signal = require(ReplicatedStorage.Shared:WaitForChild("Signal"))
 
 -- Game events systems listen to (Systems/*): Deposit(player, rarityName), ShowerStarted(),
--- Rebirth(player), PlayerRemoving(player)
+-- Rebirth(player), PlayerRemoving(player), MovementGrace(player, seconds)
 local Events = Signal.Bus()
 -- fn(player, rarityName, stolenFrom) -> (note?, shareMoment?), run in order before the comet is stored
 local depositHooks = {}
@@ -1433,6 +1433,7 @@ local function addLiftPrompts(plot, pad: BasePart)
 			if not dest then
 				Notify:FireClient(who, "Build the Upper Floor Structure to reach the dome room.")
 			elseif root and who.Character then
+				Events.MovementGrace:Fire(who, Config.Movement.LiftGrace)
 				who.Character:PivotTo(CFrame.new(dest.Position + Vector3.new(0, 4, 0)) * root.CFrame.Rotation)
 			end
 		end)
@@ -1867,6 +1868,7 @@ local function onBonk(player: Player)
 
 	local dir = (victimRoot.Position - root.Position) * Vector3.new(1, 0, 1)
 	dir = dir.Magnitude > 0 and dir.Unit or root.CFrame.LookVector
+	Events.MovementGrace:Fire(best, Config.Movement.KnockbackGrace)
 	Knockback:FireClient(best, dir * Config.BonkKnockback + Vector3.new(0, 45, 0))
 	Fx:FireAllClients("Bonk", victimRoot.Position)
 
