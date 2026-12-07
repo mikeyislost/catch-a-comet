@@ -145,6 +145,13 @@ Config.Movement = {
 		AirAccel = 0.35,      -- seconds to change speed in the air (ground uses RunAccel/CarryAccel)
 		MaxFall = 160,        -- terminal speed
 		Turn = 16,            -- body turn smoothing (higher = snappier)
+		LedgeReach = 1.2,     -- how far in front of the body a ledge is looked for
+		LedgeMin = 3.0,       -- ledge top must be this far above the feet to grab (studs)
+		LedgeMax = 4.6,       -- ...and at most this far (higher ledges are too tall)
+		HangDrop = 3.0,       -- feet hang this far below the ledge top
+		LedgeOver = 0.8,      -- how far onto the top the pull-up finishes
+		ClimbTime = 0.35,     -- seconds for the pull-up
+		GrabCooldown = 0.4,   -- no re-grab for this long after letting go
 	},
 }
 

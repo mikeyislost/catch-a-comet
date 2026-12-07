@@ -91,7 +91,12 @@ local function drive(character: Model)
 	local face = root.CFrame.LookVector * Vector3.new(1, 0, 1)
 	face = face.Magnitude > 0 and face.Unit or Vector3.new(0, 0, -1)
 	local jumpHeld, cut = false, false
+	-- ledge grab: hanging on a ledge, or pulling up onto it (climbT is the time into the pull)
+	local hanging, climbT, grabCool = false, nil, 0
+	local hangNormal, hangTop, hangPoint = Vector3.zero, 0, Vector3.zero
+	local climbFrom, climbTo = Vector3.zero, Vector3.zero
 	local acc, lastFilter = 0, os.clock()
+	local shown = Vector3.zero
 
 	local function cast(origin: Vector3, size: Vector3, dir: Vector3)
 		return workspace:Blockcast(CFrame.new(origin), size, dir, params)
@@ -130,6 +135,34 @@ local function drive(character: Model)
 		local knocked = os.clock() < knockedUntil
 		if pendingKnock then
 			vel, grounded, pendingKnock = pendingKnock, false, nil
+		end
+		grabCool = math.max(grabCool - dt, 0)
+		if climbT then
+			climbT += dt
+			local a = math.min(climbT / kin.ClimbTime, 1)
+			local sm = a * a * (3 - 2 * a)
+			feet = climbFrom:Lerp(climbTo, sm)
+			vel = Vector3.zero
+			if a >= 1 then
+				climbT, grounded, coyote = nil, true, kin.Coyote
+			end
+			return
+		end
+		if hanging then
+			vel = Vector3.zero
+			local move = humanoid.MoveDirection
+			if buffer > 0 then
+				-- jump while hanging pulls you up and over the ledge
+				buffer, hanging = 0, false
+				climbFrom = feet
+				climbTo = Vector3.new(hangPoint.X, hangTop + 0.1, hangPoint.Z) + (-hangNormal) * (w / 2 + kin.LedgeOver)
+				climbT = 0
+			elseif move.Magnitude > 0.1 and move:Dot(hangNormal) > 0.4 then
+				-- walk away from the wall to let go
+				hanging = false
+				grabCool = kin.GrabCooldown
+			end
+			return
 		end
 		-- horizontal velocity toward the wanted velocity
 		local dir = knocked and Vector3.zero or humanoid.MoveDirection
@@ -174,6 +207,30 @@ local function drive(character: Model)
 			vel = Vector3.new(vel.X, math.max(vel.Y - g * dt, -kin.MaxFall), vel.Z)
 		end
 
+		-- airborne near a ledge: grab it when its top is in reach
+		if not grounded and vel.Y < 1 and grabCool <= 0 then
+			local moveDir = Vector3.new(vel.X, 0, vel.Z)
+			local dirF = moveDir.Magnitude > 0.5 and moveDir.Unit or face
+			local wall = workspace:Blockcast(CFrame.new(feet + Vector3.new(0, 2.4, 0)), Vector3.new(w * 0.8, 0.5, w * 0.8), dirF * (w / 2 + kin.LedgeReach), params)
+			if wall and math.abs(wall.Normal.Y) < 0.35 then
+				local n = Vector3.new(wall.Normal.X, 0, wall.Normal.Z)
+				if n.Magnitude > 0.5 then
+					n = n.Unit
+					local wp = wall.Position
+					local probe = workspace:Raycast(Vector3.new(wp.X, feet.Y + kin.LedgeMax + 2, wp.Z) - n * 0.4, Vector3.new(0, -(kin.LedgeMax + 3), 0), params)
+					if probe and probe.Normal.Y > 0.7 then
+						local rel = probe.Position.Y - feet.Y
+						if rel >= kin.LedgeMin and rel <= kin.LedgeMax then
+							hanging, hangNormal, hangTop, hangPoint = true, n, probe.Position.Y, wp
+							local hx = wp + n * (w / 2 + 0.02)
+							feet = Vector3.new(hx.X, probe.Position.Y - kin.HangDrop, hx.Z)
+							vel = Vector3.zero
+							grounded, cut = false, false
+						end
+					end
+				end
+			end
+		end
 		feet = slide(feet, Vector3.new(vel.X, 0, vel.Z) * dt)
 
 		-- vertical
@@ -225,12 +282,18 @@ local function drive(character: Model)
 			refreshFilter()
 		end
 		acc = math.min(acc + dt, STEP_DT * 4)
+		local before, steps = feet, 0
 		while acc >= STEP_DT do
 			acc -= STEP_DT
 			simulate(STEP_DT)
+			steps += 1
+		end
+		if steps > 0 then
+			-- velocity from what we really moved: pushing into a wall must not shove the root through it
+			shown = (feet - before) / (steps * STEP_DT)
 		end
 		root.CFrame = CFrame.lookAt(feet + Vector3.new(0, footOffset, 0), feet + Vector3.new(0, footOffset, 0) + face)
-		root.AssemblyLinearVelocity = vel
+		root.AssemblyLinearVelocity = shown
 		root.AssemblyAngularVelocity = Vector3.zero
 		local hs = (vel * Vector3.new(1, 0, 1)).Magnitude
 		if not grounded then
