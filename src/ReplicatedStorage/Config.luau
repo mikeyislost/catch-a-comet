@@ -147,6 +147,17 @@ Config.Movement = {
 		Turn = 16,            -- body turn smoothing (higher = snappier)
 		StrafeSpeed = 0.5,    -- shift lock: sideways speed as a fraction of run speed
 		BackSpeed = 0.35,     -- shift lock: backwards speed as a fraction of run speed
+		HopSpeed = 38,        -- shift lock: sidehop (jump while moving sideways) studs/s
+		HopUp = 0.75,         -- sidehop height as a fraction of a normal jump
+		HopTime = 0.6,        -- sidehop body roll time, s
+		FlipSpeed = 30,       -- shift lock: backflip (jump while moving backwards) studs/s
+		FlipUp = 1.0,         -- backflip height as a fraction of a normal jump
+		FlipTime = 0.6,       -- backflip somersault time, s
+		LeanTurn = 0.04,      -- body roll into a turn, rad per rad/s of turning
+		LeanMax = 0.2,        -- most the body rolls into a turn, rad
+		LeanFwd = 0.08,       -- forward lean at full run, rad
+		SettleTime = 0.3,     -- forward settle when stopping, s
+		FidgetAfter = 7,      -- idle seconds before a fidget animation
 		LedgeReach = 1.2,     -- how far in front of the body a ledge is looked for
 		LedgeMin = 3.0,       -- ledge top must be this far above the feet to grab (studs)
 		LedgeMax = 4.6,       -- ...and at most this far (higher ledges are too tall)

@@ -21,7 +21,7 @@ local pendingKnock: Vector3? = nil
 local STEP_DT = 1 / 60
 -- classic R15 animations (run, idle, jump, fall)
 local ANIMS = { Idle = "rbxassetid://507766666", Run = "rbxassetid://507767714", Jump = "rbxassetid://507765000", Fall = "rbxassetid://507767968", Walk = "rbxassetid://913402848", -- Back/StrafeL/StrafeR: generated placeholder clips (Eli redoes later)
-	Back = "rbxassetid://93695669723318", StrafeL = "rbxassetid://86922191314931", StrafeR = "rbxassetid://140419466678198" }
+	Fidget = "rbxassetid://116932071799310", Back = "rbxassetid://93695669723318", StrafeL = "rbxassetid://86922191314931", StrafeR = "rbxassetid://140419466678198" }
 
 local function drive(character: Model)
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
@@ -52,8 +52,8 @@ local function drive(character: Model)
 			return animator:LoadAnimation(anim)
 		end)
 		if ok then
-			track.Priority = Enum.AnimationPriority.Movement
-			track.Looped = name ~= "Jump"
+			track.Priority = name == "Fidget" and Enum.AnimationPriority.Action or Enum.AnimationPriority.Movement
+			track.Looped = name ~= "Jump" and name ~= "Fidget"
 			tracks[name] = track
 		end
 	end
@@ -67,6 +67,8 @@ local function drive(character: Model)
 	local hipL, hipR, kneeL, kneeR, waist -- found on first use: the limbs can arrive after the character
 	local strafeDir, strafeSmooth, strafePhase, strafeSpeed = 0, 0, 0, 0
 	local lockedNow = false
+	local hopKind, hopT = nil, 0 -- shift lock sidehop ("L"/"R") or backflip ("B") in progress
+	local lean, turnRate, settleT, idleT, lastSpeed = 0, 0, 0, 0, 0
 	local twist, twistGoal = 0, 0 -- shift lock: the body angles into forward diagonals (radians, drawn only)
 	local current
 	local function play(name: string, speed: number?)
@@ -225,12 +227,13 @@ local function drive(character: Model)
 				time = carry and cfg.CarryDecel or cfg.RunDecel
 			end
 		else
-			time = knocked and 1.2 or kin.AirAccel
+			time = knocked and 1.2 or (hopKind and 1.5 or kin.AirAccel)
 		end
 		local diff = want - hv
 		local maxChange = speed * dt / math.max(time, 0.001)
 		hv = diff.Magnitude <= maxChange and want or hv + diff.Unit * maxChange
 		vel = Vector3.new(hv.X, vel.Y, hv.Z)
+		local oldFace = face
 		if lockDir then
 			-- shift lock: face where the camera looks, strafing included
 			face = face:Lerp(lockDir, 1 - math.exp(-dt * kin.Turn * 2))
@@ -240,6 +243,7 @@ local function drive(character: Model)
 			face = face:Lerp(d, 1 - math.exp(-dt * kin.Turn))
 			face = face.Magnitude > 0.01 and face.Unit or d
 		end
+		turnRate = oldFace:Cross(face).Y / math.max(dt, 1e-3) -- rad/s, left turn positive
 
 		-- jump (coyote time and buffer); releasing early cuts the rise
 		buffer = math.max(buffer - dt, 0)
@@ -247,7 +251,24 @@ local function drive(character: Model)
 			coyote = math.max(coyote - dt, 0)
 		end
 		if buffer > 0 and (grounded or coyote > 0) and not knocked then
-			vel = Vector3.new(vel.X, cfg.JumpVelocity, vel.Z)
+			local kind, right = nil, lockDir and Vector3.new(-lockDir.Z, 0, lockDir.X)
+			if lockDir and right and dir.Magnitude > 0.3 then
+				-- shift lock: jumping sideways is a sidehop, jumping backwards a backflip
+				local f, r = dir:Dot(lockDir), dir:Dot(right)
+				if f < -0.6 and math.abs(r) < 0.6 then
+					kind = "B"
+				elseif math.abs(r) > 0.6 and math.abs(r) >= math.abs(f) then
+					kind = r > 0 and "R" or "L"
+				end
+			end
+			if kind and right and lockDir then
+				local d = kind == "B" and -lockDir or right * (kind == "R" and 1 or -1)
+				local up = cfg.JumpVelocity * (kind == "B" and kin.FlipUp or kin.HopUp)
+				vel = d * (kind == "B" and kin.FlipSpeed or kin.HopSpeed) + Vector3.new(0, up, 0)
+				hopKind, hopT = kind, 0
+			else
+				vel = Vector3.new(vel.X, cfg.JumpVelocity, vel.Z)
+			end
 			grounded, coyote, buffer, cut = false, 0, 0, false
 		end
 		if not jumpHeld and vel.Y > 0 and not cut and not grounded then
@@ -362,11 +383,49 @@ local function drive(character: Model)
 		end
 		drawFace = CFrame.Angles(0, -twist, 0):VectorToWorldSpace(drawFace)
 		local at = Vector3.new(drawFeet.X, smoothY + footOffset, drawFeet.Z)
-		root.CFrame = CFrame.lookAt(at, at + drawFace)
+		-- body tilt: roll into turns, lean forward with speed, settle when stopping, hop roll and backflip spin
+		local flatSpeed = (vel * Vector3.new(1, 0, 1)).Magnitude
+		local frac = math.clamp(flatSpeed / 40, 0, 1)
+		local rollGoal = lockedNow and 0 or math.clamp(turnRate * kin.LeanTurn, -kin.LeanMax, kin.LeanMax) * frac
+		lean += (rollGoal - lean) * (1 - math.exp(-dt * 12))
+		local pitch, roll = -kin.LeanFwd * frac, lean
+		if flatSpeed < 2 and lastSpeed > 15 then
+			settleT = kin.SettleTime
+		end
+		lastSpeed = flatSpeed
+		if settleT > 0 then
+			settleT = math.max(settleT - dt, 0)
+			pitch -= 0.14 * math.sin(math.pi * (1 - settleT / kin.SettleTime))
+		end
+		if hopKind then
+			hopT += dt
+			if grounded and hopT > 0.15 then
+				hopKind = nil
+			elseif hopKind == "B" then
+				local a = math.min(hopT / kin.FlipTime, 1)
+				pitch += math.pi * 2 * a * a * (3 - 2 * a)
+			else
+				roll += (hopKind == "R" and -1 or 1) * 0.3 * math.sin(math.pi * math.min(hopT / kin.HopTime, 1))
+			end
+		end
+		root.CFrame = CFrame.lookAt(at, at + drawFace) * CFrame.Angles(pitch, 0, roll)
 		root.AssemblyLinearVelocity = shown
 		root.AssemblyAngularVelocity = Vector3.zero
 		local hs = (vel * Vector3.new(1, 0, 1)).Magnitude
 		strafeDir, twistGoal = 0, 0
+		local fidget = tracks.Fidget
+		if hs > 1 or not grounded then
+			idleT = 0
+			if fidget and fidget.IsPlaying then
+				fidget:Stop(0.2)
+			end
+		else
+			idleT += dt
+			if fidget and idleT > kin.FidgetAfter and not fidget.IsPlaying then
+				fidget:Play(0.3)
+				idleT = 0
+			end
+		end
 		if not grounded then
 			setBlend(nil, hs, dt)
 			play(vel.Y > 0 and "Jump" or "Fall")
