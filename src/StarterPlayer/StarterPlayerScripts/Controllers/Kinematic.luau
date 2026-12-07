@@ -20,8 +20,8 @@ local pendingKnock: Vector3? = nil
 
 local STEP_DT = 1 / 60
 -- classic R15 animations (run, idle, jump, fall)
-local ANIMS = { Idle = "rbxassetid://507766666", Run = "rbxassetid://507767714", Jump = "rbxassetid://507765000", Fall = "rbxassetid://507767968", Walk = "rbxassetid://913402848", -- placeholder generated clips (Eli redoes later); StrafeL/StrafeR may be swapped
-	Back = "rbxassetid://99894683908073", StrafeL = "rbxassetid://132197648617863", StrafeR = "rbxassetid://127229447743543" }
+local ANIMS = { Idle = "rbxassetid://507766666", Run = "rbxassetid://507767714", Jump = "rbxassetid://507765000", Fall = "rbxassetid://507767968", Walk = "rbxassetid://913402848", -- Back/StrafeL/StrafeR: generated placeholder clips (Eli redoes later)
+	Back = "rbxassetid://93695669723318", StrafeL = "rbxassetid://86922191314931", StrafeR = "rbxassetid://140419466678198" }
 
 local function drive(character: Model)
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
@@ -81,6 +81,32 @@ local function drive(character: Model)
 			current = name
 		end
 		track:AdjustSpeed(speed or 1)
+	end
+
+	-- eight-way locomotion: Run, Back, StrafeL, StrafeR play together and fade by the move angle, so a
+	-- diagonal is a mix of the two nearest clips. NAT is each clip's own ground speed (studs/s, measured
+	-- roughly), so playback speed = move speed / NAT keeps the feet from sliding.
+	local NAT = { Run = 16, Back = 12.7, StrafeL = 14, StrafeR = 14 }
+	local MAXSPEED = { Run = 1.6, Back = 2.4, StrafeL = 2.4, StrafeR = 2.4 }
+	local blend = { Run = 0, Back = 0, StrafeL = 0, StrafeR = 0 }
+	local function setBlend(target: { [string]: number }?, hs: number, dt: number)
+		local k = 1 - math.exp(-dt * 14)
+		for name, w in blend do
+			w += ((target and target[name] or 0) - w) * k
+			blend[name] = w
+			local track = tracks[name]
+			if track then
+				if w > 0.02 then
+					if not track.IsPlaying then
+						track:Play(0.1, w)
+					end
+					track:AdjustWeight(w, 0)
+					track:AdjustSpeed(math.clamp(hs / NAT[name], 0.5, MAXSPEED[name]))
+				elseif track.IsPlaying then
+					track:Stop(0.1)
+				end
+			end
+		end
 	end
 
 	local params = RaycastParams.new()
@@ -340,21 +366,28 @@ local function drive(character: Model)
 		local hs = (vel * Vector3.new(1, 0, 1)).Magnitude
 		strafeDir = 0
 		if not grounded then
+			setBlend(nil, hs, dt)
 			play(vel.Y > 0 and "Jump" or "Fall")
-		elseif hs > 1 and lockedNow then
-			-- which way are we moving relative to the body? forward runs, back walks the walk cycle in reverse, sideways sidesteps
-			local hv = vel * Vector3.new(1, 0, 1)
-			local ang = math.deg(math.atan2(hv:Dot(Vector3.new(-face.Z, 0, face.X)), hv:Dot(face)))
-			if math.abs(ang) < 50 then
-				play("Run", math.clamp(hs / 16, 0.6, 1.6))
-			elseif math.abs(ang) > 130 then
-				play("Back", math.clamp(hs / 14, 0.6, 1.6))
-			else
-				play(ang > 0 and "StrafeR" or "StrafeL", math.clamp(hs / 14, 0.6, 1.6))
-			end
 		elseif hs > 1 then
-			play("Run", math.clamp(hs / 16, 0.6, 1.6))
+			if current and current ~= "Blend" then
+				tracks[current]:Stop(0.15)
+			end
+			current = "Blend"
+			if lockedNow then
+				-- weights from the move direction relative to the body: forward, back, left, right components
+				local hv = vel * Vector3.new(1, 0, 1)
+				local fz, rt = hv:Dot(face) / hs, hv:Dot(Vector3.new(-face.Z, 0, face.X)) / hs
+				local wt = { Run = math.max(fz, 0), Back = math.max(-fz, 0), StrafeR = math.max(rt, 0), StrafeL = math.max(-rt, 0) }
+				local sum = wt.Run + wt.Back + wt.StrafeR + wt.StrafeL
+				for name, v in wt do
+					wt[name] = v / sum
+				end
+				setBlend(wt, hs, dt)
+			else
+				setBlend({ Run = 1 }, hs, dt)
+			end
 		else
+			setBlend(nil, hs, dt)
 			play("Idle")
 		end
 	end)
