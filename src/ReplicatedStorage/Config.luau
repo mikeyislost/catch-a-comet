@@ -153,6 +153,28 @@ Config.Movement = {
 		ClimbTime = 0.35,     -- seconds for the pull-up
 		GrabCooldown = 0.4,   -- no re-grab for this long after letting go
 	},
+	-- Our own third-person camera (Controllers/CameraRig). OFF = Roblox's default camera. Works with or without Kinematic.
+	CustomCamera = false,
+	Cam = {
+		Distance = 14,        -- starting distance behind the character (studs)
+		MinDistance = 4,
+		Height = 2.4,         -- look-at point above the root
+		Pitch = -12,          -- starting pitch (degrees, negative looks down)
+		PitchMin = -75,
+		PitchMax = 60,
+		FollowXZ = 40,        -- how tightly the camera follows sideways (higher = tighter)
+		FollowY = 7,          -- how tightly it follows height (low = steps and ledge climbs do not bounce the view)
+		TurnSmooth = 28,      -- look input smoothing (higher = snappier)
+		ZoomSmooth = 10,
+		MouseDeg = 0.25,      -- degrees per pixel at mouse sensitivity 1
+		TouchDeg = 0.35,
+		PadDeg = 140,         -- degrees per second at full right stick
+		ZoomStep = 2,         -- studs per wheel click
+		Radius = 0.45,        -- camera collision sphere
+		PushOut = 12,         -- how fast the camera eases back out after a wall blocked it
+		FovBase = 70,
+		FovRun = 6,           -- extra degrees at full speed
+	},
 }
 
 -- Bases ---------------------------------------------------------------------
