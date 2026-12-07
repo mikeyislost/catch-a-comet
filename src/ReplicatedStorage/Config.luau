@@ -119,6 +119,14 @@ Config.Movement = {
 	KnockbackGrace = 2.5,  -- no checks this long after a bonk (client ragdoll is 1.2 s)
 	LiftGrace = 2,         -- no checks this long after a lift teleport
 	Enforce = false,       -- false = log only; true = rubber-band the player back
+	-- Custom controller (step 2 of Movement Research): OFF = Roblox's default Humanoid movement
+	Custom = false,
+	RunAccel = 0.12,       -- seconds to reach full speed while running (ControllerManager GroundController)
+	RunDecel = 0.15,
+	CarryAccel = 0.35,     -- a carried comet makes you heavier to start and stop
+	CarryDecel = 0.3,
+	JumpVelocity = 53,     -- studs/s upward, about the default 7.2 stud jump
+	KnockedTime = 1.2,     -- input is ignored this long after a bonk (matches the old ragdoll)
 }
 
 -- Bases ---------------------------------------------------------------------

@@ -72,6 +72,31 @@ function Movement.Flags(player: Player): number
 	return flags[player] or 0
 end
 
+-- Custom controller: swap the Humanoid state machine for Roblox's physics controllers. The client
+-- (Controllers/Movement) then drives them; Humanoid.WalkSpeed stays the server's speed truth.
+local function buildController(character: Model)
+	local root = character:WaitForChild("HumanoidRootPart", 10) :: BasePart?
+	local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
+	if not root or not humanoid or character:FindFirstChildOfClass("ControllerManager") then
+		return
+	end
+	local cfg = ctx.Config.Movement
+	local manager = Instance.new("ControllerManager")
+	manager.RootPart = root
+	manager.BaseMoveSpeed = humanoid.WalkSpeed
+	manager.Parent = character
+	local ground = Instance.new("GroundController")
+	ground.AccelerationTime, ground.DecelerationTime = cfg.RunAccel, cfg.RunDecel
+	ground.Parent = manager
+	Instance.new("AirController").Parent = manager
+	local floor = Instance.new("ControllerPartSensor")
+	floor.Name, floor.SensorMode, floor.SearchDistance = "GroundSensor", Enum.SensorMode.Floor, 2.5
+	floor.Parent = root
+	manager.GroundSensor = floor
+	manager.ActiveController = ground
+	humanoid.EvaluateStateMachine = false
+end
+
 function Movement.Init(c)
 	ctx = c
 	ctx.Events.MovementGrace:Connect(Movement.Grace)
@@ -79,6 +104,21 @@ function Movement.Init(c)
 		last[player], graceUntil[player], flags[player] = nil, nil, nil
 	end)
 	ctx.AdminApi.MovementFlags = Movement.Flags
+
+	if ctx.Config.Movement.Custom then
+		local function watch(player: Player)
+			if player.Character then
+				task.spawn(buildController, player.Character)
+			end
+			player.CharacterAdded:Connect(function(character)
+				task.spawn(buildController, character)
+			end)
+		end
+		Players.PlayerAdded:Connect(watch)
+		for _, player in Players:GetPlayers() do
+			watch(player)
+		end
+	end
 
 	-- Self-check of the speed rule (runs once at server start)
 	assert(not tooFast(16, 1, 16), "walking at WalkSpeed must pass")
