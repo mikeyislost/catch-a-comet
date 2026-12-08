@@ -22,15 +22,15 @@ local STEP_DT = 1 / 60
 local ANIMS = { Idle = "rbxassetid://507766666", Jog = "rbxassetid://507767714", Sprint = "rbxassetid://507767714", Jump = "rbxassetid://507765000", Fall = "rbxassetid://507767968", Walk = "rbxassetid://913402848", -- Back/StrafeL/StrafeR: generated placeholder clips (Eli redoes later)
 	Fidget = "rbxassetid://116932071799310", Back = "rbxassetid://93695669723318", StrafeL = "rbxassetid://86922191314931", StrafeR = "rbxassetid://140419466678198" }
 
--- our own walk, jog and sprint (GaitClips) play in Studio without an upload; a live game keeps the
--- stock walk and run until they are published.
+-- our walk, jog, sprint, idle and landing (GaitClips) play in Studio without an upload; a live game
+-- keeps the stock ones until they are published.
 -- NAT is each clip's own ground speed (studs/s): playback speed = move speed / NAT, so feet slide less.
 local NAT = { Walk = 8, Jog = 16, Sprint = 16, Back = 12.7, StrafeL = 14, StrafeR = 14 }
 if RunService:IsStudio() then
 	local ok, err = pcall(function()
 		local clips = require(ReplicatedStorage:WaitForChild("GaitClips"))
 		local provider = game:GetService("KeyframeSequenceProvider")
-		for _, name in { "Walk", "Jog", "Sprint" } do
+		for _, name in { "Walk", "Jog", "Sprint", "Idle", "Land" } do
 			local seq, speed = clips.Build(name)
 			ANIMS[name], NAT[name] = provider:RegisterKeyframeSequence(seq), speed
 		end
@@ -85,8 +85,8 @@ local function drive(character: Model)
 			return animator:LoadAnimation(anim)
 		end)
 		if ok then
-			track.Priority = name == "Fidget" and Enum.AnimationPriority.Action or Enum.AnimationPriority.Movement
-			track.Looped = name ~= "Jump" and name ~= "Fidget"
+			track.Priority = (name == "Fidget" or name == "Land") and Enum.AnimationPriority.Action or Enum.AnimationPriority.Movement
+			track.Looped = name ~= "Jump" and name ~= "Fidget" and name ~= "Land"
 			tracks[name] = track
 		end
 	end
@@ -125,7 +125,7 @@ local function drive(character: Model)
 	-- locomotion tracks fade by weight: one gait normally; while locked on, Jog, Back, StrafeL and StrafeR
 	-- mix by the move angle, so a diagonal is a blend of the two nearest clips.
 	-- MAXSPEED caps playback: past it the feet slide rather than the legs blurring.
-	local MAXSPEED = { Walk = 1.35, Jog = 1.3, Sprint = 1.3, Back = 2.4, StrafeL = 2.4, StrafeR = 2.4 }
+	local MAXSPEED = { Walk = 2, Jog = 1.35, Sprint = 1.45, Back = 2.4, StrafeL = 2.4, StrafeR = 2.4 }
 	local blend = { Walk = 0, Jog = 0, Sprint = 0, Back = 0, StrafeL = 0, StrafeR = 0 }
 	local function setBlend(target: { [string]: number }?, hs: number, dt: number)
 		local k = 1 - math.exp(-dt * 14)
@@ -392,9 +392,14 @@ local function drive(character: Model)
 		end
 		if landed then
 			if not grounded and fall > 20 then
-				-- knees give with the fall speed; moving off recovers faster than standing
-				landHalf = Vector3.new(vel.X, 0, vel.Z).Magnitude > 3 and 0.07 or 0.12
-				squashV += math.clamp(fall / 100, 0, 1) * (2 * math.log(2) / landHalf) * math.exp(1)
+				-- standing: play the landing clip. Running: the knees just give for a moment
+				local moving = Vector3.new(vel.X, 0, vel.Z).Magnitude > 3
+				if tracks.Land and not moving then
+					tracks.Land:Play(0.05, math.clamp(fall / 60, 0.4, 1))
+				else
+					landHalf = moving and 0.07 or 0.12
+					squashV += math.clamp(fall / 100, 0, 1) * (2 * math.log(2) / landHalf) * math.exp(1)
+				end
 			end
 			grounded, coyote = true, kin.Coyote
 		elseif grounded then
@@ -469,6 +474,9 @@ local function drive(character: Model)
 		turnAhead = 0
 		if not (lockedNow or hopKind or hanging or climbT) and steer.Magnitude > 0.05 then
 			turnAhead = math.clamp(math.atan2(face:Cross(steer).Y, face:Dot(steer)), -0.87, 0.87)
+		end
+		if tracks.Land and tracks.Land.IsPlaying and (hs > 3 or not grounded) then
+			tracks.Land:Stop(0.12) -- moving off cuts the recovery short
 		end
 		local fidget = tracks.Fidget
 		if hs > 1 or not grounded then

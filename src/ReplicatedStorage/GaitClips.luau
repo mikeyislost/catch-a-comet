@@ -1,143 +1,202 @@
 -- GaitClips (ModuleScript in ReplicatedStorage)
--- Our walk, jog and sprint, built in code from poses matched by eye to mikey's reference videos.
--- Each leg table is 8 evenly spaced poses of one leg, starting as that foot touches down; the other
--- leg is half a cycle later. Angles in degrees. +X swings a hanging limb forward.
--- Studio preview only (RegisterKeyframeSequence); publishing them as animation assets needs mikey's OK.
+-- Walk, jog, sprint, idle and landing adapted from mikey's reference clips (vault: Animation References).
+-- Studio preview only. The clips' motion was generated under the Tencent HunyuanVideo Community licence,
+-- which excludes the EU, UK and South Korea: settle that before publishing these.
+-- Loops are Fourier fits: each channel is mean, cos1, sin1, cos2, sin2... and phase 0 is the left foot
+-- touching down. Walk and sprint were made symmetric, so the right side is the left half a cycle later.
+-- Joints are rotation vectors in degrees (all x, then all y, then all z); pos is hips x then y, studs/100.
+
+local DATA = {
+	Walk = { period = 1.366,
+		pos = { 0,4,-5,0,0,1,0, 9,0,0,-1,-6,0,0 },
+		LowerTorso = { -1,0,0,-1,0,0,0, 0,-5,-5,0,0,1,0, 0,-2,-2,0,0,2,-1 },
+		UpperTorso = { -6,0,0,0,0,0,0, 0,8,-1,0,0,-1,1, 0,4,3,0,0,-2,1 },
+		Head = { 17,0,0,0,-1,0,0, 0,-2,2,0,0,0,-1, 0,-2,4,0,0,0,-1 },
+		LeftUpperArm = { 16,-9,4,0,-3,0,1, -3,5,-3,1,1,-1,0, 1,5,-2,0,2,0,0 },
+		LeftLowerArm = { 3,-2,-1,2,0,-1,0, 10,2,-1,2,-1,0,0, -10,-4,0,1,-1,-1,0 },
+		LeftHand = { -20,2,0,1,1,0,0, -11,0,0,-1,0,0,0, 14,0,0,-1,1,1,0 },
+		LeftUpperLeg = { 6,23,0,-1,-2,0,0, 7,9,0,-1,3,1,0, -1,2,8,2,-1,-2,1 },
+		LeftLowerLeg = { -26,1,25,17,-9,0,-5, -3,-4,-1,0,-2,-1,0, 6,1,-3,-1,0,-1,-2 },
+		LeftFoot = { -3,-2,0,0,-4,-3,0, 11,1,0,-2,0,-1,0, 1,-2,-4,-1,1,1,0 },
+	},
+	Sprint = { period = 0.645,
+		pos = { 0,2,-1,0,0,0,0, -22,0,0,5,2,0,0 },
+		LowerTorso = { -19,0,0,-2,2,0,0, 0,-9,7,0,0,0,0, 0,-3,-2,0,0,0,2 },
+		UpperTorso = { -32,0,0,1,-4,0,0, 0,23,-6,0,0,0,0, 0,11,1,0,0,0,-2 },
+		Head = { 28,0,0,-1,1,0,0, 0,-14,-2,0,0,0,2, 0,-1,-1,0,0,0,1 },
+		LeftUpperArm = { -15,-40,21,-3,-3,1,0, -23,-10,9,8,-1,0,0, -35,16,-13,-4,4,0,0 },
+		LeftLowerArm = { 84,-21,15,8,-2,-1,-2, 13,4,-2,0,0,-1,1, -15,5,-1,-1,0,0,1 },
+		LeftHand = { 2,-2,2,0,0,0,0, 4,1,1,-1,0,0,0, -19,5,-5,1,-1,-1,0 },
+		LeftUpperLeg = { 35,43,-8,-6,-6,-2,0, 13,-2,1,-1,0,0,0, -9,8,7,0,1,-2,-3 },
+		LeftLowerLeg = { -71,-2,36,23,-2,0,-1, -1,1,0,0,0,0,0, 4,0,2,0,0,0,1 },
+		LeftFoot = { -7,26,31,-3,-7,3,-3, 20,-1,-7,1,3,-1,0, 3,-6,0,2,0,1,1 },
+	},
+	Idle = { period = 5.000,
+		pos = { -1,1,0,0,0, -1,0,0,0,0 },
+		LowerTorso = { 2,-1,-1,0,0, 0,0,0,0,0, -2,0,0,0,0 },
+		UpperTorso = { -2,0,1,1,0, 1,1,0,0,-1, 1,0,0,0,-1 },
+		Head = { 6,1,-1,-3,0, -1,-1,-1,0,1, 0,0,0,0,0 },
+		LeftUpperArm = { -3,0,-1,-1,0, 14,1,1,1,-2, 2,0,0,0,-1 },
+		LeftLowerArm = { 10,1,0,0,0, -29,1,-2,-2,0, -6,0,0,0,0 },
+		LeftHand = { 19,0,2,0,1, -13,1,-2,1,-2, 2,-1,0,0,1 },
+		LeftUpperLeg = { 2,0,0,0,0, -1,0,0,0,0, -10,0,0,0,0 },
+		LeftLowerLeg = { -4,0,0,0,0, 1,0,0,0,0, 3,0,0,0,0 },
+		LeftFoot = { -1,0,0,0,0, 33,0,0,0,0, 7,1,-1,-1,1 },
+		RightUpperArm = { 2,-1,-1,-1,1, -16,-1,0,-1,2, -2,0,0,0,1 },
+		RightLowerArm = { 8,0,0,0,-1, 32,-1,2,2,0, 10,0,0,0,0 },
+		RightHand = { 1,-1,1,0,1, 11,-1,0,0,1, -9,1,0,0,0 },
+		RightUpperLeg = { -1,1,1,0,-2, -4,0,0,0,0, 12,1,0,0,-1 },
+		RightLowerLeg = { -8,-2,0,0,3, 0,1,0,0,-1, -4,-1,0,0,1 },
+		RightFoot = { 0,2,1,1,-1, -16,0,1,0,0, -3,0,-1,-1,0 },
+	},
+	Land = { times = { 0, 0.06, 0.12, 0.2, 0.3, 0.4, 0.52, 0.66, 0.85 },
+		pos = { 0,0,0,0,0,0,0,0,0, 7,-21,-18,-10,-4,2,5,11,10 },
+		LowerTorso = { 5,4,1,0,1,4,6,2,0, 1,4,10,16,29,21,12,-2,0, 0,2,6,0,-7,-4,-3,-2,-2 },
+		UpperTorso = { -36,-46,-47,-37,-26,-21,-18,-8,-2, 0,1,-2,7,1,-3,8,1,-1, 8,6,-3,-4,7,8,3,2,3 },
+		Head = { 13,27,29,12,0,-5,-10,-14,-14, 57,59,62,53,45,55,52,53,49, 24,25,29,33,18,19,21,16,12 },
+		LeftUpperArm = { -42,18,46,13,-6,20,4,-1,2, -5,8,-11,-18,-11,-12,-5,2,5, -68,-32,-18,-15,-23,-24,-23,-15,-12 },
+		LeftLowerArm = { 75,31,41,47,48,30,29,25,17, -16,-13,-9,-11,-19,-17,-19,-19,-16, -6,-1,-3,-7,-5,-2,3,-1,-2 },
+		LeftHand = { -11,-23,-9,-15,-18,-7,-12,-9,-6, 14,35,11,3,6,-41,-51,-38,-47, -14,4,7,5,2,3,0,-6,-6 },
+		LeftUpperLeg = { 28,34,32,44,22,-3,24,7,9, 5,5,5,14,5,22,11,12,12, -19,-10,-7,-14,-5,-9,-23,-12,-12 },
+		LeftLowerLeg = { -45,-77,-85,-83,-42,-47,-35,-16,-16, -12,-9,-7,-14,-13,-12,-4,-2,-4, 17,10,10,11,11,12,16,7,9 },
+		LeftFoot = { -5,30,37,14,16,10,-7,-1,1, 17,22,21,15,16,5,12,15,13, -7,-8,-13,-6,-11,-15,-3,-10,-12 },
+		RightUpperArm = { -46,4,37,37,-8,-2,6,-3,-6, -7,4,15,12,-1,5,6,2,4, 62,15,14,12,-1,13,15,13,11 },
+		RightLowerArm = { 108,55,42,76,40,21,27,23,21, 9,2,1,10,10,13,14,14,13, 1,5,4,-1,5,-1,-3,-1,1 },
+		RightHand = { -21,-21,-9,5,-6,-6,-6,-11,-12, 14,7,32,14,21,39,30,34,39, 21,24,25,24,11,3,12,10,8 },
+		RightUpperLeg = { 41,52,45,19,15,27,14,7,4, -16,-16,-7,-9,-14,-35,-18,-19,-14, 5,-5,-5,11,24,-8,0,17,17 },
+		RightLowerLeg = { -62,-85,-79,-54,-75,-33,-36,-24,-19, 13,13,8,10,10,5,3,10,8, -11,-4,-3,-2,1,-7,-3,-4,-5 },
+		RightFoot = { -10,16,24,23,9,8,14,10,11, -9,-11,-14,-11,-17,-10,-18,-8,-11, -7,3,-4,-13,-7,-3,-3,-18,-18 },
+	},
+}
+
+-- our changes to the references: stride and arm swing, forward lean, cadence, and the ground speed
+-- each loop is played for (playback speed = move speed / speed)
+local TUNE = {
+	Walk = { from = "Walk", legs = 1.1, arms = 1, lean = 1, speed = 2.6 },
+	Jog = { from = "Sprint", legs = 0.72, arms = 0.7, lean = 0.45, period = 0.7, speed = 11 },
+	Sprint = { from = "Sprint", legs = 1, arms = 1, lean = 0.8, speed = 15 },
+	Idle = { from = "Idle", legs = 1, arms = 1, lean = 1, speed = 1 },
+}
+local PARENT = { LowerTorso = "HumanoidRootPart", UpperTorso = "LowerTorso", Head = "UpperTorso" }
+local ORDER = { "LowerTorso", "UpperTorso", "Head" }
+for _, side in { "Left", "Right" } do
+	for _, chain in { { "UpperTorso", "UpperArm", "LowerArm", "Hand" }, { "LowerTorso", "UpperLeg", "LowerLeg", "Foot" } } do
+		local parent = chain[1]
+		for i = 2, 4 do
+			local name = side .. chain[i]
+			PARENT[name], parent = parent, name
+			table.insert(ORDER, name)
+		end
+	end
+end
 
 local GaitClips = {}
 
--- thigh = from straight down (+ forward), knee = bend, toe = foot tilt (+ toe up)
--- stance = share of the pose table with the foot down; duty = share of the cycle it is down when that is
--- shorter (running has a flight phase), lean/chest = forward lean of hips and chest
--- arm = {middle, swing, forward peak phase}, elbow = {middle, swing}, out = arms away from the body
--- weight: sway = hips over the planted foot (studs), list = free hip drops, nod = chest dips after a landing,
--- flop = the hand trails the arm. Elbows, hands and head run behind what drives them (overlap).
-local GAITS = {
-	Walk = {
-		period = 0.9, stance = 0.5, bob = 0.08, lean = 2, chest = 2, twist = 14,
-		thigh = { 32, 23, 6, -10, -24, -12, 18, 37 },
-		knee = { 3, 18, 6, 4, 12, 45, 62, 28 },
-		toe = { 18, 0, 0, 0, -12, -30, -5, 10 },
-		arm = { 2, 18, 0.5 }, elbow = { 14, 8 }, out = 6, backOut = 0, inward = 0,
-		sway = 0.09, list = 4, nod = 1.5, flop = 10,
-	},
-	Jog = {
-		period = 0.533, stance = 0.36, duty = 0.25, bob = 0.12, lean = 7, chest = 6, twist = 14,
-		thigh = { 28, 10, -14, -34, -30, -2, 35, 45 },
-		knee = { 20, 40, 30, 28, 90, 112, 85, 38 },
-		toe = { 8, 0, -5, -35, -35, -15, 0, 8 },
-		arm = { -16, 40, 0.45 }, elbow = { 85, 10 }, out = 12, backOut = 4, inward = 18,
-		sway = 0.06, list = 5, nod = 3, flop = 12,
-	},
-	Sprint = {
-		period = 0.5, stance = 0.27, duty = 0.2, bob = 0.22, lean = 22, chest = 16, twist = 16,
-		thigh = { 40, 12, -40, -50, -25, 20, 65, 62 },
-		knee = { 35, 62, 15, 55, 112, 118, 95, 45 },
-		toe = { 5, 0, -35, -45, -30, -10, 0, 8 },
-		arm = { 30, 72, 0.4 }, elbow = { 42, 14 }, out = 16, backOut = 26, inward = 0,
-		sway = 0.04, list = 5, nod = 4, flop = 18,
-	},
-}
-local SAMPLES = 24
-local LAG = 0.09 -- share of a cycle each link of a chain runs behind the one above it
-
--- smooth loop through the evenly spaced poses
-local function curve(keys: { number }, p: number): number
-	local n = #keys
-	local x = (p % 1) * n
-	local i = math.floor(x)
-	local t = x - i
-	local a, b = keys[(i - 1) % n + 1], keys[i % n + 1]
-	local c, d = keys[(i + 1) % n + 1], keys[(i + 2) % n + 1]
-	return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
-end
-
--- cycle phase to pose table phase: the planted part of the table plays in duty, the swing gets the rest
-local function warp(g, p: number): number
-	local d = g.duty or g.stance
-	p %= 1
-	return p < d and p / d * g.stance or g.stance + (p - d) / (1 - d) * (1 - g.stance)
-end
-
--- one leg at phase p: thigh and knee (radians), then the ankle's forward and downward reach in studs
-local function leg(g, p: number)
-	p = warp(g, p)
-	local thigh = math.rad(curve(g.thigh, p))
-	local knee = math.rad(math.max(curve(g.knee, p), 0)) -- never folds forward
-	return thigh, knee, math.sin(thigh) + math.sin(thigh - knee), math.cos(thigh) + math.cos(thigh - knee)
-end
-
-local function pose(parent: Instance, name: string, cf: CFrame?): Pose
-	local p = Instance.new("Pose")
-	p.Name = name
-	p.CFrame = cf or CFrame.identity
-	p.Weight = cf and 1 or 0
-	p.Parent = parent
-	return p
-end
-
-local function angles(x: number, y: number?, z: number?): CFrame
-	return CFrame.Angles(math.rad(x), math.rad(y or 0), math.rad(z or 0))
-end
-
--- the clip and its own ground speed (studs/s at playback speed 1)
-function GaitClips.Build(name: string): (KeyframeSequence, number)
-	local g = GAITS[name]
-	local duty = g.duty or g.stance
-	local _, _, front = leg(g, 0)
-	local _, _, back = leg(g, duty)
-	local speed = (front - back) / (duty * g.period)
-	local _, _, _, midDown = leg(g, duty / 2) -- hips sit where the planted leg reaches mid step
-
-	local seq = Instance.new("KeyframeSequence")
-	seq.Loop = true
-	seq.Priority = Enum.AnimationPriority.Movement
-	for i = 0, SAMPLES do
-		local p = i / SAMPLES
-		local kf = Instance.new("Keyframe")
-		kf.Time = p * g.period
-		local rise = -math.cos(4 * math.pi * (p - duty / 2)) -- lowest mid step, twice a cycle
-		if name == "Walk" then
-			rise = -rise -- a walk is highest over the planted leg
-		end
-		local swing = math.cos(2 * math.pi * p) -- +1 as the left foot touches down
-		local root = pose(kf, "HumanoidRootPart")
-		local hipY = midDown - 2 + g.bob * (rise + (name == "Walk" and -1 or 1))
-		local over = math.cos(2 * math.pi * (p - duty / 2)) -- +1 with the weight on the left leg
-		local list = -g.list * over
-		local hips = pose(root, "LowerTorso", CFrame.new(-g.sway * over, hipY, 0) * angles(-g.lean, -0.5 * g.twist * swing, list))
-		local nod = g.nod * math.cos(4 * math.pi * (p - duty / 2 - LAG))
-		-- the chest turns against the hips, a beat behind them
-		local turn = 0.5 * g.twist * (swing + math.cos(2 * math.pi * (p - 2 * LAG)))
-		local chest = pose(hips, "UpperTorso", angles(-g.chest - nod, turn, -list))
-		-- the head stays on the road ahead whatever the body does
-		local late = math.cos(2 * math.pi * (p - LAG))
-		pose(chest, "Head", angles(0.8 * (g.lean + g.chest) + 0.5 * nod, -0.5 * g.twist * late))
-		for offset, side in { [0] = "Left", [0.5] = "Right" } do
-			local out = side == "Left" and -1 or 1
-			local q = p + offset
-			local thigh, knee = leg(g, q)
-			local upper = pose(hips, side .. "UpperLeg", CFrame.Angles(thigh + math.rad(g.lean), 0, math.rad(-list)))
-			local lower = pose(upper, side .. "LowerLeg", CFrame.Angles(-knee, 0, 0))
-			pose(lower, side .. "Foot", CFrame.Angles(knee - thigh + math.rad(curve(g.toe, warp(g, q))), 0, 0))
-			local arm = math.cos(2 * math.pi * (q - g.arm[3])) -- +1 fully forward
-			local shoulder = pose(chest, side .. "UpperArm", angles(g.arm[1] + g.arm[2] * arm, out * g.inward, out * (g.out + g.backOut * math.max(-arm, 0))))
-			local bend = math.cos(2 * math.pi * (q - g.arm[3] - LAG))
-			local elbow = pose(shoulder, side .. "LowerArm", angles(g.elbow[1] + g.elbow[2] * bend))
-			pose(elbow, side .. "Hand", angles(-g.flop * math.sin(2 * math.pi * (g.arm[3] + 2 * LAG - q))))
-		end
-		kf.Parent = seq
+local function wave(c: { number }, offset: number, n: number, p: number, swing: number): number
+	local v = c[offset + 1]
+	for k = 1, (n - 1) / 2 do
+		local a = 2 * math.pi * k * p
+		v += swing * (c[offset + 2 * k] * math.cos(a) + c[offset + 2 * k + 1] * math.sin(a))
 	end
-	return seq, speed
+	return v
 end
 
--- Self-check: every gait's planted foot must travel front to back
-for name, g in GAITS do
-	local lastZ = math.huge
-	for i = 0, 10 do
-		local _, _, z = leg(g, (g.duty or g.stance) * i / 10 * 0.999)
-		assert(z < lastZ, name .. ": planted foot must travel backwards")
-		lastZ = z
+local function rot(v: Vector3): CFrame
+	return v.Magnitude > 1e-3 and CFrame.fromAxisAngle(v.Unit, math.rad(v.Magnitude)) or CFrame.identity
+end
+
+local function keyframe(seq: KeyframeSequence, time: number, joints: { [string]: CFrame })
+	local kf = Instance.new("Keyframe")
+	kf.Time = time
+	local poses = {}
+	local root = Instance.new("Pose")
+	root.Name, root.Weight, root.Parent = "HumanoidRootPart", 0, kf
+	poses.HumanoidRootPart = root
+	for _, name in ORDER do
+		local pose = Instance.new("Pose")
+		pose.Name, pose.CFrame, pose.Parent = name, joints[name] or CFrame.identity, poses[PARENT[name]]
+		poses[name] = pose
+	end
+	kf.Parent = seq
+end
+
+-- the clip, and the ground speed it is played for (studs/s at playback speed 1)
+function GaitClips.Build(name: string): (KeyframeSequence, number)
+	local seq = Instance.new("KeyframeSequence")
+	seq.Priority = Enum.AnimationPriority.Movement
+	if name == "Land" then
+		local d = DATA.Land
+		local n = #d.times
+		seq.Loop = false
+		seq.Priority = Enum.AnimationPriority.Action
+		for i, time in d.times do
+			local joints = {}
+			for _, joint in ORDER do
+				local c = d[joint]
+				if c then
+					local v = Vector3.new(c[i], c[n + i], c[2 * n + i])
+					-- the reference looks off to the side as it lands; ours keeps facing ahead
+					if joint == "Head" then
+						v = Vector3.new(v.X, 0, 0)
+					elseif joint == "LowerTorso" then
+						v = Vector3.new(v.X, 0, v.Z)
+					end
+					joints[joint] = rot(v)
+				end
+			end
+			joints.LowerTorso = CFrame.new(d.pos[i] / 100, d.pos[n + i] / 100, 0) * joints.LowerTorso
+			keyframe(seq, time, joints)
+		end
+		return seq, 1
+	end
+
+	local t = TUNE[name]
+	local d = DATA[t.from]
+	local period = t.period or d.period
+	seq.Loop = true
+	-- lean less (or more): the hips and chest change, the legs and head make up the difference
+	local dHips = (t.lean - 1) * d.LowerTorso[1]
+	local dChest = (t.lean - 1) * d.UpperTorso[1]
+	local samples = name == "Idle" and 20 or 30
+	for i = 0, samples do
+		local p = i / samples
+		local joints = {}
+		for _, joint in ORDER do
+			local c, phase, mirror = d[joint], p, 1
+			if not c and string.sub(joint, 1, 5) == "Right" then
+				c, phase, mirror = d["Left" .. string.sub(joint, 6)], p + 0.5, -1
+			end
+			if c then
+				local n = #c / 3
+				local leg = string.find(joint, "Leg") or string.find(joint, "Foot")
+				local arm = string.find(joint, "Arm") or string.find(joint, "Hand")
+				local swing = leg and t.legs or arm and t.arms or 1
+				local x = wave(c, 0, n, phase, swing)
+				if joint == "LowerTorso" then
+					x += dHips
+				elseif joint == "UpperTorso" then
+					x += dChest
+				elseif joint == "Head" then
+					x -= dHips + dChest
+				elseif string.find(joint, "UpperLeg") then
+					x -= dHips
+				end
+				joints[joint] = rot(Vector3.new(x, mirror * wave(c, n, n, phase, swing), mirror * wave(c, 2 * n, n, phase, swing)))
+			end
+		end
+		local n = #d.pos / 2
+		joints.LowerTorso = CFrame.new(wave(d.pos, 0, n, p, 1) / 100, wave(d.pos, n, n, p, 1) / 100, 0) * joints.LowerTorso
+		keyframe(seq, p * period, joints)
+	end
+	return seq, t.speed
+end
+
+-- Self-check: loops need an odd number of terms per channel
+for _, name in { "Walk", "Sprint", "Idle" } do
+	for joint, c in DATA[name] do
+		if joint ~= "period" then
+			assert(#c % (joint == "pos" and 4 or 6) == (joint == "pos" and 2 or 3), name .. " " .. joint .. ": bad data")
+		end
 	end
 end
 
