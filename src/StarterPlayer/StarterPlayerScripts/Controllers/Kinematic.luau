@@ -668,7 +668,9 @@ local function drive(character: Model)
 					return mine:Dot(flat(p - at.Position))
 				end
 				under += mine * math.max(size.X + 0.03 - across(under), 0) -- the legs keep a foot's width apart
-				local down = q < duty or q > 0.95 -- set down a touch early: a foot skimming the ground reads as slip
+				local walk = math.clamp((duty - 0.28) / 0.2, 0, 1) -- 1 walking, 0 jogging and sprinting
+				-- a walking foot sets down a touch early (skimming reads as slip); a running one only a frame early
+				local down = q < duty or q > 1 - math.max(0.05 * walk, 0.02)
 				if not leg.spot then
 					leg.spot, leg.fwd, leg.raise, leg.lift = under, heading, 0, 0
 					leg.gap = if leg.fade > 0 then flat(at:VectorToWorldSpace(leg.offset)) * smooth(leg.fade) else Vector3.zero
@@ -682,7 +684,6 @@ local function drive(character: Model)
 					leg.lock = true -- before moving it again, so it holds where it was last drawn
 				end
 				leg.under = under
-				local walk = math.clamp((duty - 0.28) / 0.2, 0, 1) -- 1 walking, 0 jogging and sprinting
 				local height, arriving, lift = 0, 1, 0
 				if not leg.lock then
 					leg.gap, leg.gapV = spring(leg.gap, leg.gapV, Vector3.zero, 0.05, dt)
@@ -692,8 +693,8 @@ local function drive(character: Model)
 						local t = (q - duty) / (1 - duty)
 						local low = math.min((gait * Vector3.new(0, -size.Y, size.Z)).Y, (gait * Vector3.new(0, -size.Y, -size.Z)).Y) - floorY
 						local arc = math.max(math.sin(math.pi * t), 0) ^ (1 - 0.3 * walk) * (0.2 - 0.03 * walk)
-						-- a walking foot is off the ground at once and set down gently; a running one eases both ways
-						height = (math.max(low, 0) * (1 - walk) + arc) * (walk + (1 - walk) * smooth(t / 0.35)) * smooth((1 - t) / 0.35)
+						-- off the ground at once (easing up skims), set down gently
+						height = (math.max(low, 0) * (1 - walk) + arc) * smooth((1 - t) / 0.35)
 						arriving = smooth((t - 0.6) / 0.4) * walk -- dipping for a running landing bounces
 					else
 						-- still away from where the clip has it: step there, off the ground, before holding
