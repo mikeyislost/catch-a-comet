@@ -33,7 +33,7 @@ local GAITS = {
 		sway = 0.06, list = 4, nod = 2, flop = 6,
 	},
 	Sprint = {
-		period = 0.5, stance = 0.27, duty = 0.2, bob = 0.22, grip = 1.04, lean = 22, chest = 16, twist = 11,
+		period = 0.5, stance = 0.27, duty = 0.2, bob = 0.22, grip = 1.04, lean = 13, chest = 8, twist = 11,
 		thigh = { 40, 12, -40, -50, -25, 20, 65, 62 },
 		knee = { 35, 62, 15, 55, 112, 118, 95, 45 },
 		toe = { -8, -8, -45, -80, -100, -80, -22, 6 },

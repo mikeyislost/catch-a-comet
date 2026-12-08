@@ -629,36 +629,17 @@ local function drive(character: Model)
 		x = math.clamp(x, 0, 1)
 		return x * x * (3 - 2 * x)
 	end
-	local vel, turnRate, cadence, lastAt, lastPhase = Vector3.zero, 0, 1, nil, 0
-	-- where the clip's own foot is, in root space, at cycle phase p
-	local function clipFoot(side: string, name: string, p: number): Vector3
-		local cfs = gaits.Pose(name, p, stride[name])
-		local cf = CFrame.identity
-		for _, part in { "LowerTorso", side .. "UpperLeg", side .. "LowerLeg", side .. "Foot" } do
-			local c0, c1 = frames(get(part))
-			cf = cf * c0 * cfs[part] * c1:Inverse()
-		end
-		return cf.Position
-	end
-	-- A foot is either planted on its spot or travelling from the last spot to the next one. It leaves and arrives
-	-- with no speed over the ground, as real feet do, so nothing snaps and a planted foot cannot slide.
+	-- The clip draws every step from what you are pressing now. A foot is held in place only while the clip has it
+	-- down; when it lets go, just the gap back to the clip is carried over and it closes by itself, so no step is
+	-- ever finished toward an old direction. (Unreal's foot lock with an unplant radius, blended out.)
 	local function plantFeet(dt: number, at: CFrame, floorY: number)
-		local total, top, duty, name = 0, 0, 0, nil
+		local total, duty = 0, 0 -- the share of the cycle a foot is down, blended so a gait change cannot jump it
 		for n in stride do
-			local w = blend[n]
-			total += w
-			if w > top then
-				top, name, duty = w, n, gaits.Gaits[n].duty or gaits.Gaits[n].stance
-			end
+			total += blend[n]
+			duty += blend[n] * (gaits.Gaits[n].duty or gaits.Gaits[n].stance)
 		end
+		duty /= math.max(total, 1e-3)
 		local heading = flat(at.LookVector).Unit
-		if lastAt and dt > 1e-4 then
-			local k = 1 - math.exp(-dt * 12)
-			vel = vel:Lerp(flat(at.Position - lastAt.Position) / dt, k)
-			turnRate += (yawBetween(flat(lastAt.LookVector).Unit, heading) / dt - turnRate) * k
-			cadence += (((phase - lastPhase) % 1) / dt - cadence) * k
-		end
-		lastAt, lastPhase = at, phase
 		local planting = grounded and not (hopKind or hanging or climbT) and total > 0.05
 		local rootJoint = get("LowerTorso")
 		if not rootJoint then
@@ -680,60 +661,44 @@ local function drive(character: Model)
 			local twist = 0
 			if planting then
 				local q = (phase + (side == "Left" and 0 or 0.5)) % 1
-				local under = flat(gait.Position) + Vector3.yAxis * floorY
+				local hit = workspace:Raycast(Vector3.new(gait.X, floorY + 1.5, gait.Z), Vector3.new(0, -3, 0), params)
+				local under = Vector3.new(gait.X, hit and hit.Position.Y or floorY, gait.Z) -- the clip's foot, on the ground
 				local mine = heading:Cross(Vector3.yAxis) * (side == "Left" and -1 or 1)
 				local function across(p: Vector3): number -- how far a spot is on this foot's own side
 					return mine:Dot(flat(p - at.Position))
 				end
-				-- a step keeps its own progress, so a change of gait mid step cannot jump the foot
-				local function step(spot: Vector3)
-					local left = 1 - q
-					return { spot = spot, fwd = leg.fwd, t = 0, left = if left < 0.3 then left + 1 else left }
-				end
+				local down = q < duty or q > 0.95 -- set down a touch early: a foot skimming the ground reads as slip
 				if not leg.spot then
-					leg.spot, leg.fwd, leg.raise, leg.held = under, flat(look).Unit, 0, 0
-					leg.from = if q < duty then nil else step(under)
-				elseif leg.from then
-					local from, gone = leg.from, (q - leg.q) % 1
-					from.t += (1 - from.t) * math.min(gone / math.max(from.left, 1e-3), 1)
-					from.left -= gone
-					if from.left <= 0 then
-						leg.from = nil
-					end
-				elseif q >= duty and q < 0.85 then
-					leg.from = step(leg.spot)
+					leg.spot, leg.fwd, leg.raise, leg.lift = under, heading, 0, 0
+					leg.gap = if leg.fade > 0 then flat(at:VectorToWorldSpace(leg.offset)) * smooth(leg.fade) else Vector3.zero
+					leg.gapV, leg.lock, leg.bad, leg.under = Vector3.zero, false, false, under
 				end
-				leg.q, leg.held = q, if leg.from then 0 else leg.held + dt
-				local height, arriving = 0, 1
-				if leg.from then
-					local from = leg.from
-					local t = from.t
-					local w = math.clamp((duty - 0.28) / 0.2, 0, 1) -- 1 walking, 0 jogging and sprinting
-					-- a walking foot leaves and arrives at rest; a running one eases less, or the short swing whips
-					local lead = if from.early then 0.2 else 0.06 * w
-					local g = math.clamp((t - lead) / (1 - lead - 0.06 * w), 0, 1)
-					local s = smooth(g) + (g * g * g * (10 - 15 * g + 6 * g * g) - smooth(g)) * w
-					-- where this foot should come down: ahead of where the body will be by half a stance of travel
-					local wait = from.left / math.max(cadence, 0.3)
-					local face = CFrame.Angles(0, math.clamp(turnRate * wait, -1, 1), 0) * heading
-					local offset = side == "Left" and 0 or 0.5
-					local a, b = clipFoot(side, name, offset), clipFoot(side, name, offset + duty)
-					local ahead = -(a.Z + b.Z) / 2 + vel.Magnitude * duty / math.max(cadence, 0.3) / 2
-					local travel = CFrame.Angles(0, math.clamp(turnRate * wait, -2, 2) / 2, 0) * vel * wait -- the path curves in a turn
-					local land = flat(at.Position) + travel + face * ahead + face:Cross(Vector3.yAxis) * (a.X + b.X) / 2
-					local hit = workspace:Raycast(Vector3.new(land.X, floorY + 1.5, land.Z), Vector3.new(0, -3, 0), params)
-					land += Vector3.yAxis * (hit and hit.Position.Y or floorY)
-					if not from.land then
-						from.land = land
-					elseif t < 0.85 then -- the aim settles before touchdown, or the heel skids
-						from.land = from.land:Lerp(land, 1 - math.exp(-dt * 18))
+				if leg.lock and (not down or leg.bad) then
+					leg.lock, leg.bad = false, false
+					-- carry the speed too, so the foot leaves from rest instead of snapping to the clip's pace
+					leg.gap, leg.gapV = flat(leg.spot - under), -flat(under - leg.under) / math.max(dt, 1e-3)
+				elseif down and leg.gap.Magnitude < 0.25 and leg.lift < 0.05 then
+					leg.lock = true -- before moving it again, so it holds where it was last drawn
+				end
+				leg.under = under
+				local walk = math.clamp((duty - 0.28) / 0.2, 0, 1) -- 1 walking, 0 jogging and sprinting
+				local height, arriving, lift = 0, 1, 0
+				if not leg.lock then
+					leg.gap, leg.gapV = spring(leg.gap, leg.gapV, Vector3.zero, 0.05, dt)
+					local spot = under + leg.gap
+					leg.spot = spot + mine * math.max(0.2 - across(spot), 0) -- legs never cross
+					leg.fwd = CFrame.Angles(0, yawBetween(leg.fwd, heading) * (1 - math.exp(-dt * 18)), 0) * leg.fwd
+					if not down then
+						local t = (q - duty) / (1 - duty)
+						local low = math.min((gait * Vector3.new(0, -size.Y, size.Z)).Y, (gait * Vector3.new(0, -size.Y, -size.Z)).Y) - floorY
+						local arc = math.max(math.sin(math.pi * t), 0) ^ (1 - 0.3 * walk) * (0.2 - 0.03 * walk)
+						-- a walking foot is off the ground at once and set down gently; a running one eases both ways
+						height = (math.max(low, 0) * (1 - walk) + arc) * (walk + (1 - walk) * smooth(t / 0.35)) * smooth((1 - t) / 0.35)
+						arriving = smooth((t - 0.6) / 0.4) * walk -- dipping for a running landing bounces
+					else
+						-- still away from where the clip has it: step there, off the ground, before holding
+						lift = math.min(leg.gap.Magnitude, 1) * 0.3
 					end
-					local spot = from.spot:Lerp(from.land, s)
-					leg.spot = spot + mine * math.max(0.2 - across(spot), 0) * smooth((t - 0.1) / 0.3) * smooth((0.95 - t) / 0.3) -- legs never cross in a turn
-					leg.fwd = CFrame.Angles(0, yawBetween(from.fwd, face) * s, 0) * from.fwd
-					local low = math.min((gait * Vector3.new(0, -size.Y, size.Z)).Y, (gait * Vector3.new(0, -size.Y, -size.Z)).Y) - floorY
-					height = (math.max(low, 0) * (1 - w) + (0.2 - 0.03 * w) * math.sin(math.pi * t)) * smooth(t / 0.35) * smooth((1 - t) / 0.35)
-					arriving = smooth((t - 0.6) / 0.4) * w -- dipping for a running landing bounces
 				else
 					-- a planted foot only pivots on its ball once the body has turned well past it
 					local off = yawBetween(leg.fwd, heading)
@@ -744,6 +709,8 @@ local function drive(character: Model)
 						leg.spot = ball - leg.fwd * size.Z
 					end
 				end
+				leg.lift += (lift - leg.lift) * (1 - math.exp(-dt * 25))
+				height += leg.lift
 				local hipC0 = frames(hip)
 				local _, ankleC1 = frames(ankle)
 				local from = (hips * hipC0).Position
@@ -760,7 +727,7 @@ local function drive(character: Model)
 				end
 				-- a trailing leg that is getting long lifts its heel, so the knee keeps a bend and the hips need not dip
 				local raise = 0
-				if not leg.from then
+				if leg.lock then
 					local planted, over = place(pitch, comfort)
 					local behind = math.clamp(-leg.fwd:Dot((planted * ankleC1).Position - from) / 0.6, 0, 1)
 					if over > 0 and behind > 0 then
@@ -775,10 +742,9 @@ local function drive(character: Model)
 				end
 				leg.raise += (raise - leg.raise) * (1 - math.exp(-dt * 20))
 				local cf, need = place(pitch - leg.raise, length)
-				if not leg.from and leg.held > 0.05 and (need > 0.3 or flat(cf.Position - gait.Position).Magnitude > 1.4 or across(cf.Position) < -0.4) then
-					leg.from = step(leg.spot)
-					leg.from.early = true -- out of reach or crossed: step early, lifting before it travels
-				elseif need < 1 then
+				-- too far from the clip, out of reach, crossed or twisted: let go next frame
+				leg.bad = leg.lock and (need > 0.3 or flat(cf.Position - gait.Position).Magnitude > 1.4 or across(cf.Position) < -0.4 or math.abs(yawBetween(leg.fwd, heading)) > 1.4)
+				if need < 1 and not leg.bad then
 					drop = math.max(drop, need * arriving)
 				end
 				target = cf
