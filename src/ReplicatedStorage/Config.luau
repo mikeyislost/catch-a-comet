@@ -146,8 +146,8 @@ Config.Movement = {
 		MaxFall = 160,        -- terminal speed
 		Turn = 10,            -- body turn smoothing (higher = snappier); the head turns ahead of it
 		WalkPace = 5,         -- walk speed, studs/s (C toggles)
-		JogShare = 0.43,      -- default jog as a share of WalkSpeed
-		SprintShare = 0.65,   -- sprint (hold Shift) as a share of WalkSpeed
+		JogShare = 0.3,       -- default jog as a share of WalkSpeed
+		SprintShare = 0.5,    -- sprint (hold Shift) as a share of WalkSpeed
 		JogMin = 12,          -- ...a slow character still jogs and sprints at least this fast (never past WalkSpeed)
 		SprintMin = 16,
 		StrafeSpeed = 0.5,    -- locked on: sideways speed as a fraction of run speed

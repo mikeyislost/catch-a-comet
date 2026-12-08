@@ -22,15 +22,15 @@ local GAITS = {
 		sway = 0.09, list = 4, nod = 1.5, flop = 10,
 	},
 	Jog = {
-		period = 0.65, stance = 0.36, duty = 0.18, bob = 0.14, lean = 7, chest = 5, twist = 14,
-		thigh = { 34, 10, -20, -44, -22, 20, 62, 56 },
+		period = 0.68, stance = 0.36, duty = 0.28, bob = 0.14, grip = 1.1, lean = 7, chest = 5, twist = 14,
+		thigh = { 36, 10, -20, -44, -22, 20, 62, 56 },
 		knee = { 20, 42, 26, 22, 88, 112, 70, 22 },
 		toe = { 10, 0, -8, -35, -30, -10, 0, 8 },
 		arm = { -24, 38, 0.45 }, elbow = { 58, 18 }, out = 9, backOut = 4, inward = 8,
 		sway = 0.06, list = 4, nod = 2, flop = 6,
 	},
 	Sprint = {
-		period = 0.5, stance = 0.27, duty = 0.2, bob = 0.22, lean = 22, chest = 16, twist = 16,
+		period = 0.5, stance = 0.27, duty = 0.2, bob = 0.22, grip = 1.04, lean = 22, chest = 16, twist = 16,
 		thigh = { 40, 12, -40, -50, -25, 20, 65, 62 },
 		knee = { 35, 62, 15, 55, 112, 118, 95, 45 },
 		toe = { 5, 0, -35, -45, -30, -10, 0, 8 },
@@ -87,7 +87,7 @@ function GaitClips.Build(name: string): (KeyframeSequence, number)
 	local duty = g.duty or g.stance
 	local _, _, front = leg(g, 0)
 	local _, _, back = leg(g, duty)
-	local speed = (front - back) / (duty * g.period)
+	local speed = (front - back) / (duty * g.period) * (g.grip or 1) -- grip: measured on the avatar
 	local _, _, _, midDown = leg(g, duty / 2) -- hips sit where the planted leg reaches mid step
 
 	local seq = Instance.new("KeyframeSequence")
