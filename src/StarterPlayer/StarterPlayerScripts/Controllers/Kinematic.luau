@@ -410,7 +410,11 @@ local function drive(character: Model)
 		end
 	end
 
-	local beat = RunService.Heartbeat:Connect(function(dt)
+	-- joints only take what is written before the physics step, so the frame is moved and posed here,
+	-- and Heartbeat puts the root back where it was posed (physics nudges it in between)
+	local posture -- set below
+	local drawCF = root.CFrame
+	local beat = RunService.PreSimulation:Connect(function(dt)
 		if not character.Parent or humanoid.Health <= 0 then
 			return
 		end
@@ -467,7 +471,8 @@ local function drive(character: Model)
 				roll += (hopKind == "R" and -1 or 1) * 0.3 * math.sin(math.pi * math.min(hopT / kin.HopTime, 1))
 			end
 		end
-		root.CFrame = CFrame.lookAt(at, at + drawFace) * CFrame.Angles(pitch, 0, roll)
+		drawCF = CFrame.lookAt(at, at + drawFace) * CFrame.Angles(pitch, 0, roll)
+		root.CFrame = drawCF
 		root.AssemblyLinearVelocity = shown
 		root.AssemblyAngularVelocity = Vector3.zero
 		local hs = (vel * Vector3.new(1, 0, 1)).Magnitude
@@ -519,8 +524,9 @@ local function drive(character: Model)
 			play("Idle")
 		end
 		twist += (twistGoal - twist) * (1 - math.exp(-dt * 10))
+		posture(dt, drawCF, smoothY)
 	end)
-	-- procedural layer over the playing clip (Stepped runs after the animator writes Transform):
+	-- procedural layer over the playing clip (the animator has already written Transform):
 	-- head and chest lead a turn, and the knees give on landing
 	local joints = {} -- found on first use: the limbs can arrive after the character
 	local function bend(partName: string, jointName: string, cf: CFrame, drop: number?)
@@ -560,7 +566,124 @@ local function drive(character: Model)
 			end
 		end
 	end
-	local overlay = RunService.Stepped:Connect(function(_, dt)
+	-- foot locking: a foot that is down stays on its spot in the world and the leg bends to reach it
+	local legs = { Left = { fade = 0, offset = Vector3.zero }, Right = { fade = 0, offset = Vector3.zero } }
+	local pelvis = 0
+	local function get(part: string): any
+		local j = joints[part] or joint(part, GAIT_JOINTS[part])
+		joints[part] = j
+		return j
+	end
+	local function frames(j: any): (CFrame, CFrame)
+		if j:IsA("Motor6D") then
+			return j.C0, j.C1
+		end
+		return j.Attachment0.CFrame, j.Attachment1.CFrame
+	end
+	local function child(parent: CFrame, j: any): CFrame -- where a joint puts its child part
+		local c0, c1 = frames(j)
+		return parent * c0 * j.Transform * c1:Inverse()
+	end
+	-- two-bone reach: bend the knee to the right length, swing the hip onto the goal, keep the foot's angle
+	local function reach(hips: CFrame, hip: any, knee: any, ankle: any, target: CFrame)
+		local hipC0, kneeC0 = frames(hip), frames(knee)
+		local ankleC0, ankleC1 = frames(ankle)
+		local base = hips * hipC0
+		local from = base.Position
+		local goal = (target * ankleC1).Position
+		for _ = 1, 2 do
+			local mid = (child(hips, hip) * kneeC0).Position
+			local tip = (child(child(hips, hip), knee) * ankleC0).Position
+			local a, b = (mid - from).Magnitude, (tip - mid).Magnitude
+			local d = math.clamp((goal - from).Magnitude, math.abs(a - b) + 0.01, a + b - 0.001)
+			local want = math.acos(math.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1))
+			knee.Transform = CFrame.Angles(want - (from - mid):Angle(tip - mid), 0, 0) * knee.Transform
+		end
+		local tip = (child(child(hips, hip), knee) * ankleC0).Position
+		local axis = (tip - from):Cross(goal - from)
+		if axis.Magnitude > 1e-6 then
+			local swing = CFrame.fromAxisAngle(axis.Unit, (tip - from):Angle(goal - from))
+			hip.Transform = base.Rotation:Inverse() * swing * base.Rotation * hip.Transform
+		end
+		ankle.Transform = (child(child(hips, hip), knee) * ankleC0):ToObjectSpace(target * ankleC1).Rotation
+	end
+	local function plantFeet(dt: number, at: CFrame, floorY: number)
+		local total, top, duty = 0, 0, 0
+		for name in stride do
+			local w = blend[name]
+			total += w
+			if w > top then
+				top, duty = w, gaits.Gaits[name].duty or gaits.Gaits[name].stance
+			end
+		end
+		local planting = grounded and not (hopKind or hanging or climbT) and total > 0.5
+		local rootJoint = get("LowerTorso")
+		if not rootJoint then
+			return
+		end
+		local hips = child(at, rootJoint)
+		local work, drop = {}, 0
+		for side, leg in legs do
+			local hip, knee, ankle = get(side .. "UpperLeg"), get(side .. "LowerLeg"), get(side .. "Foot")
+			local foot = character:FindFirstChild(side .. "Foot") :: BasePart?
+			if not (hip and knee and ankle and foot) then
+				continue
+			end
+			local gait = child(child(child(hips, hip), knee), ankle) -- where the pose alone puts the foot
+			local size = foot.Size / 2
+			local look = gait.LookVector
+			local pitch = math.asin(math.clamp(look.Y, -1, 1))
+			-- the foot rolls on its heel when the toe is up, on its toe when the heel is up
+			local sole = Vector3.new(0, -size.Y, pitch >= 0 and size.Z or -size.Z)
+			local stance = planting and (phase + (side == "Left" and 0 or 0.5)) % 1 < duty
+			if not stance then
+				leg.lock, leg.done = nil, false
+			end
+			local target: CFrame? = nil
+			if stance and not leg.done then
+				if not leg.lock then
+					local fwd = Vector3.new(look.X, 0, look.Z).Unit
+					local heel = gait * sole - (pitch >= 0 and Vector3.zero or fwd * size.Z * 2)
+					local hit = workspace:Raycast(Vector3.new(heel.X, floorY + 1.5, heel.Z), Vector3.new(0, -3, 0), params)
+					leg.lock = { heel = Vector3.new(heel.X, hit and hit.Position.Y or floorY, heel.Z), fwd = fwd }
+				end
+				local lock = leg.lock
+				local turn = CFrame.lookAlong(Vector3.zero, lock.fwd) * CFrame.Angles(pitch, 0, 0)
+				local pivot = pitch >= 0 and lock.heel or lock.heel + lock.fwd * size.Z * 2
+				local planted = turn + (pivot - turn * sole)
+				local hipC0, hipC1 = frames(hip)
+				local kneeC0, kneeC1 = frames(knee)
+				local ankleC0, ankleC1 = frames(ankle)
+				local length = (hipC1:Inverse() * kneeC0).Position.Magnitude + (kneeC1:Inverse() * ankleC0).Position.Magnitude - 0.02
+				local d = (planted * ankleC1).Position - (hips * hipC0).Position
+				local out = Vector3.new(d.X, 0, d.Z).Magnitude
+				local need = out < length and -d.Y - math.sqrt(length * length - out * out) or math.huge
+				local strayed = Vector3.new(planted.X - gait.X, 0, planted.Z - gait.Z).Magnitude
+				if need > 0.45 or strayed > 1.4 then
+					leg.lock, leg.done = nil, true -- out of reach (a sharp turn, a shove): lift early, never drag
+				else
+					target, drop = planted, math.max(drop, need)
+					leg.offset, leg.fade = at:VectorToObjectSpace(planted.Position - gait.Position), 1
+				end
+			end
+			if not target and leg.fade > 0 then
+				leg.fade = math.max(leg.fade - dt / 0.12, 0) -- ease back into the pose after lift-off
+				target = gait + at:VectorToWorldSpace(leg.offset) * leg.fade
+			end
+			work[side] = { hip, knee, ankle, target }
+		end
+		pelvis = math.max(drop, pelvis * math.exp(-dt * 15)) -- the hips give rather than the foot lifting
+		if pelvis > 0.005 then
+			rootJoint.Transform = CFrame.new(0, -pelvis, 0) * rootJoint.Transform
+			hips = child(at, rootJoint)
+		end
+		for _, w in work do
+			if w[4] then
+				reach(hips, w[1], w[2], w[3], w[4])
+			end
+		end
+	end
+	posture = function(dt: number, at: CFrame, floorY: number)
 		poseGaits()
 		headTurn, headTurnV = spring(headTurn, headTurnV, turnAhead, 0.05, dt)
 		chestTurn, chestTurnV = spring(chestTurn, chestTurnV, turnAhead * 0.35, 0.07, dt)
@@ -571,16 +694,21 @@ local function drive(character: Model)
 		end
 		bend("UpperTorso", "Waist", x(-30) * CFrame.Angles(0, chestTurn, 0))
 		bend("Head", "Neck", x(15) * CFrame.Angles(0, headTurn * 0.8, 0))
-		if s < 0.01 then
-			return
+		if s >= 0.01 then
+			bend("LowerTorso", "Root", CFrame.identity, 0.7 * s)
+			for _, side in { "Left", "Right" } do
+				bend(side .. "UpperLeg", side .. "Hip", x(50))
+				bend(side .. "LowerLeg", side .. "Knee", x(-100))
+				bend(side .. "Foot", side .. "Ankle", x(50))
+				local out = side == "Left" and -1 or 1
+				bend(side .. "UpperArm", side .. "Shoulder", CFrame.Angles(0, 0, math.rad(35) * out * s))
+			end
 		end
-		bend("LowerTorso", "Root", CFrame.identity, 0.7 * s)
-		for _, side in { "Left", "Right" } do
-			bend(side .. "UpperLeg", side .. "Hip", x(50))
-			bend(side .. "LowerLeg", side .. "Knee", x(-100))
-			bend(side .. "Foot", side .. "Ankle", x(50))
-			local out = side == "Left" and -1 or 1
-			bend(side .. "UpperArm", side .. "Shoulder", CFrame.Angles(0, 0, math.rad(35) * out * s))
+		plantFeet(dt, at, floorY)
+	end
+	local hold = RunService.Heartbeat:Connect(function()
+		if character.Parent and humanoid.Health > 0 then
+			root.CFrame = drawCF
 		end
 	end)
 	local pressed = UserInputService.JumpRequest:Connect(function()
@@ -606,7 +734,7 @@ local function drive(character: Model)
 	end)
 	character.Destroying:Once(function()
 		beat:Disconnect()
-		overlay:Disconnect()
+		hold:Disconnect()
 		pressed:Disconnect()
 		released:Disconnect()
 		toggleWalk:Disconnect()
