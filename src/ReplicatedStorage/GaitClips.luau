@@ -1,6 +1,6 @@
 -- GaitClips (ModuleScript in ReplicatedStorage)
 -- Our walk, jog and sprint, built in code from poses matched by eye to mikey's reference videos.
--- Each leg table is 8 evenly spaced poses of one leg, starting as that foot touches down; the other
+-- Each leg table is evenly spaced poses of one leg (8; 16 for the walk), starting as that foot touches down; the other
 -- leg is half a cycle later. Angles in degrees. +X swings a hanging limb forward.
 -- Kinematic poses the joints from these every frame, so stride and cadence follow any speed
 -- (stride s: 1 = as written). Build makes a clip of the same poses for the pose review tool.
@@ -16,9 +16,10 @@ local GaitClips = {}
 local GAITS = {
 	Walk = {
 		period = 0.9, stance = 0.5, bob = 0.08, lean = 2, chest = 2, twist = 14,
-		thigh = { 32, 23, 6, -10, -24, -12, 18, 37 },
-		knee = { 3, 18, 6, 4, 12, 45, 62, 28 },
-		toe = { 18, 0, 0, 0, -12, -30, -5, 10 },
+		grip = 1, -- the poses below are fitted on the avatar so the planted foot stays put at the walk pace
+		thigh = { 33, 27.5, 22, 13, 3.5, -4, -10.5, -17.5, -23, -23, -16, 1.5, 22, 38, 48, 43 },
+		knee = { 2, 7.5, 15, 10.5, 4, 3, 5, 8, 16, 34.5, 53.5, 65, 67.5, 51, 29.5, 12.5 },
+		toe = { 14.5, 6, -3, -3.5, -2.5, -1.5, -1.5, -5, -12, -21, -26.5, -17, -4.5, 2, 6.5, 12.5 },
 		arm = { 2, 18, 0.5 }, elbow = { 14, 8 }, out = 6, backOut = 0, inward = 0,
 		sway = 0.09, list = 4, nod = 1.5, flop = 10,
 	},
@@ -31,12 +32,12 @@ local GAITS = {
 		sway = 0.06, list = 4, nod = 2, flop = 6,
 	},
 	Sprint = {
-		period = 0.5, stance = 0.27, duty = 0.2, bob = 0.22, grip = 1.04, lean = 22, chest = 16, twist = 16,
+		period = 0.5, stance = 0.27, duty = 0.2, bob = 0.22, grip = 1.04, lean = 22, chest = 16, twist = 11,
 		thigh = { 40, 12, -40, -50, -25, 20, 65, 62 },
 		knee = { 35, 62, 15, 55, 112, 118, 95, 45 },
 		toe = { 5, 0, -35, -45, -30, -10, 0, 8 },
-		arm = { 30, 72, 0.4 }, elbow = { 42, 14 }, out = 16, backOut = 26, inward = 0,
-		sway = 0.04, list = 5, nod = 4, flop = 18,
+		arm = { -2, 48, 0.4 }, elbow = { 66, 16 }, out = 8, backOut = 6, inward = 0,
+		sway = 0.04, list = 5, nod = 4, flop = 8,
 	},
 }
 GaitClips.Gaits = GAITS -- the pose review tool tries values live
@@ -109,7 +110,8 @@ function GaitClips.Pose(name: string, p: number, s: number): { [string]: CFrame 
 	local over = math.cos(2 * math.pi * (p - duty / 2)) -- +1 with the weight on the left leg
 	local list = -g.list * over
 	local lean, lean2 = g.lean * (0.5 + 0.5 * s), g.chest * (0.5 + 0.5 * s)
-	local twist = g.twist * s
+	local reach = math.min(s, 1) -- a longer stride does not swing the arms and torso wider
+	local twist = g.twist * reach
 	local nod = g.nod * math.cos(4 * math.pi * (p - duty / 2 - LAG))
 	-- the chest turns against the hips, a beat behind them
 	local turn = 0.5 * twist * (swing + math.cos(2 * math.pi * (p - 2 * LAG)))
@@ -128,10 +130,10 @@ function GaitClips.Pose(name: string, p: number, s: number): { [string]: CFrame 
 		out[side .. "LowerLeg"] = CFrame.Angles(-knee, 0, 0)
 		out[side .. "Foot"] = CFrame.Angles(knee - thigh + math.rad(curve(g.toe, warp(g, q))), 0, 0)
 		local arm = math.cos(2 * math.pi * (q - g.arm[3])) -- +1 fully forward
-		out[side .. "UpperArm"] = angles(g.arm[1] + g.arm[2] * s * arm, sign * g.inward, sign * (g.out + g.backOut * s * math.max(-arm, 0)))
+		out[side .. "UpperArm"] = angles(g.arm[1] + g.arm[2] * reach * arm, sign * g.inward, sign * (g.out + g.backOut * reach * math.max(-arm, 0)))
 		local bend = math.cos(2 * math.pi * (q - g.arm[3] - LAG))
-		out[side .. "LowerArm"] = angles(g.elbow[1] + g.elbow[2] * s * bend)
-		out[side .. "Hand"] = angles(-g.flop * s * math.sin(2 * math.pi * (g.arm[3] + 2 * LAG - q)))
+		out[side .. "LowerArm"] = angles(g.elbow[1] + g.elbow[2] * reach * bend)
+		out[side .. "Hand"] = angles(-g.flop * reach * math.sin(2 * math.pi * (g.arm[3] + 2 * LAG - q)))
 	end
 	return out
 end
