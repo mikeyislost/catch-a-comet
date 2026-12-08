@@ -22,12 +22,12 @@ local GAITS = {
 		sway = 0.09, list = 4, nod = 1.5, flop = 10,
 	},
 	Jog = {
-		period = 0.533, stance = 0.36, duty = 0.25, bob = 0.12, lean = 7, chest = 6, twist = 14,
-		thigh = { 28, 10, -14, -34, -30, -2, 35, 45 },
-		knee = { 20, 40, 30, 28, 90, 112, 85, 38 },
-		toe = { 8, 0, -5, -35, -35, -15, 0, 8 },
-		arm = { -16, 40, 0.45 }, elbow = { 85, 10 }, out = 12, backOut = 4, inward = 18,
-		sway = 0.06, list = 5, nod = 3, flop = 12,
+		period = 0.65, stance = 0.36, duty = 0.18, bob = 0.14, lean = 7, chest = 5, twist = 14,
+		thigh = { 34, 10, -20, -44, -22, 20, 62, 56 },
+		knee = { 20, 42, 26, 22, 88, 112, 70, 22 },
+		toe = { 10, 0, -8, -35, -30, -10, 0, 8 },
+		arm = { -24, 38, 0.45 }, elbow = { 58, 18 }, out = 9, backOut = 4, inward = 8,
+		sway = 0.06, list = 4, nod = 2, flop = 6,
 	},
 	Sprint = {
 		period = 0.5, stance = 0.27, duty = 0.2, bob = 0.22, lean = 22, chest = 16, twist = 16,
@@ -38,6 +38,7 @@ local GAITS = {
 		sway = 0.04, list = 5, nod = 4, flop = 18,
 	},
 }
+GaitClips.Gaits = GAITS -- the pose review tool tries values live
 local SAMPLES = 24
 local LAG = 0.09 -- share of a cycle each link of a chain runs behind the one above it
 
