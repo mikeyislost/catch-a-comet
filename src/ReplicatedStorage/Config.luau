@@ -146,7 +146,7 @@ Config.Movement = {
 		MaxFall = 160,        -- terminal speed
 		Turn = 16,            -- body turn smoothing (higher = snappier)
 		WalkPace = 7,         -- walk speed, studs/s (C toggles)
-		JogShare = 0.65,      -- default jog as a share of WalkSpeed; sprint (hold R) is the full WalkSpeed
+		JogShare = 0.65,      -- default jog as a share of WalkSpeed; sprint (hold Shift) is the full WalkSpeed
 		StrafeSpeed = 0.5,    -- locked on: sideways speed as a fraction of run speed
 		BackSpeed = 0.35,     -- locked on: backwards speed as a fraction of run speed
 		HopSpeed = 38,        -- locked on: sidehop (jump while moving sideways) studs/s

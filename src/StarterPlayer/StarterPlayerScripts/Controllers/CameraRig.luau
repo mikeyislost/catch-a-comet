@@ -2,8 +2,8 @@
 -- Our own third-person shoulder camera: the character sits left of centre, orbit with right mouse
 -- drag / touch drag / right stick, wheel zoom, smoothed follow (height damped so steps and ledge
 -- climbs do not bounce the view), sphere-cast collision and a small speed FOV kick.
--- Shift lock (LeftShift or right stick click): the mouse steers the camera at all times, the
--- character faces where the camera looks, and the shoulder opens a little wider.
+-- Shift lock (R or right stick click): the mouse steers the camera at all times and the shoulder
+-- opens a little wider. LeftShift is sprint (Controllers/Kinematic).
 -- Off unless Config.Movement.CustomCamera. It leaves the camera alone while something else
 -- (the intro fly-through) drives it.
 
@@ -87,7 +87,7 @@ function CameraRig.Init(ctx)
 	end
 
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.ButtonR3 then
+		if input.KeyCode == Enum.KeyCode.R or input.KeyCode == Enum.KeyCode.ButtonR3 then
 			if not processed then
 				setLocked(not locked)
 			end

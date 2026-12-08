@@ -238,8 +238,8 @@ local function drive(character: Model)
 		-- lockDir to the target, which brings back strafing, backing up, sidehop and backflip.
 		local lockDir: Vector3? = nil
 		lockedNow = lockDir ~= nil
-		-- three gaits: jog by default, hold R (or L3) to sprint, C toggles walk (a light stick walks too)
-		local sprinting = UserInputService:IsKeyDown(Enum.KeyCode.R)
+		-- three gaits: jog by default, hold Shift (or L3) to sprint, C toggles walk (a light stick walks too)
+		local sprinting = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
 			or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL3)
 			or (touchOnly and dir.Magnitude > 0.95)
 		local pace = walking and math.min(kin.WalkPace, speed * 0.5) or sprinting and speed or speed * kin.JogShare

@@ -9,6 +9,8 @@ local GaitClips = {}
 -- thigh = from straight down (+ forward), knee = bend, toe = foot tilt (+ toe up)
 -- stance = share of the cycle a foot is down, lean/chest = forward lean of hips and chest
 -- arm = {middle, swing, forward peak phase}, elbow = {middle, swing}, out = arms away from the body
+-- weight: sway = hips over the planted foot (studs), list = free hip drops, nod = chest dips after a landing,
+-- flop = the hand trails the arm. Elbows, hands and head run behind what drives them (overlap).
 local GAITS = {
 	Walk = {
 		period = 0.9, stance = 0.5, bob = 0.05, lean = 2, chest = 2, twist = 6,
@@ -16,6 +18,7 @@ local GAITS = {
 		knee = { 3, 18, 6, 4, 12, 45, 62, 28 },
 		toe = { 18, 0, 0, 0, -12, -30, -5, 10 },
 		arm = { 2, 18, 0.5 }, elbow = { 14, 8 }, out = 6, backOut = 0, inward = 0,
+		sway = 0.09, list = 4, nod = 1.5, flop = 10,
 	},
 	Jog = {
 		period = 0.533, stance = 0.32, bob = 0.12, lean = 7, chest = 6, twist = 14,
@@ -23,6 +26,7 @@ local GAITS = {
 		knee = { 20, 40, 30, 28, 90, 112, 85, 38 },
 		toe = { 8, 0, -5, -35, -35, -15, 0, 8 },
 		arm = { -16, 40, 0.45 }, elbow = { 85, 10 }, out = 12, backOut = 4, inward = 18,
+		sway = 0.06, list = 5, nod = 3, flop = 12,
 	},
 	Sprint = {
 		period = 0.5, stance = 0.25, bob = 0.22, lean = 22, chest = 16, twist = 16,
@@ -30,9 +34,11 @@ local GAITS = {
 		knee = { 35, 62, 15, 55, 112, 118, 95, 45 },
 		toe = { 5, 0, -35, -45, -30, -10, 0, 8 },
 		arm = { 30, 72, 0.4 }, elbow = { 42, 14 }, out = 16, backOut = 26, inward = 0,
+		sway = 0.04, list = 5, nod = 4, flop = 18,
 	},
 }
 local SAMPLES = 24
+local LAG = 0.09 -- share of a cycle each link of a chain runs behind the one above it
 
 -- smooth loop through the evenly spaced poses
 local function curve(keys: { number }, p: number): number
@@ -87,21 +93,26 @@ function GaitClips.Build(name: string): (KeyframeSequence, number)
 		local swing = math.cos(2 * math.pi * p) -- +1 as the left foot touches down
 		local root = pose(kf, "HumanoidRootPart")
 		local hipY = midDown - 2 + g.bob * (rise + (name == "Walk" and -1 or 1))
-		local hips = pose(root, "LowerTorso", CFrame.new(0, hipY, 0) * angles(-g.lean, -0.5 * g.twist * swing))
-		local chest = pose(hips, "UpperTorso", angles(-g.chest, g.twist * swing))
+		local over = math.cos(2 * math.pi * (p - g.stance / 2)) -- +1 with the weight on the left leg
+		local list = -g.list * over
+		local hips = pose(root, "LowerTorso", CFrame.new(-g.sway * over, hipY, 0) * angles(-g.lean, -0.5 * g.twist * swing, list))
+		local nod = g.nod * math.cos(4 * math.pi * (p - g.stance / 2 - LAG))
+		local chest = pose(hips, "UpperTorso", angles(-g.chest - nod, g.twist * swing, -list))
 		-- the head stays on the road ahead whatever the body does
-		pose(chest, "Head", angles(0.8 * (g.lean + g.chest), -0.5 * g.twist * swing))
+		local late = math.cos(2 * math.pi * (p - LAG))
+		pose(chest, "Head", angles(0.8 * (g.lean + g.chest) + 0.5 * nod, -0.5 * g.twist * late))
 		for offset, side in { [0] = "Left", [0.5] = "Right" } do
 			local out = side == "Left" and -1 or 1
 			local q = p + offset
 			local thigh, knee = leg(g, q)
-			local upper = pose(hips, side .. "UpperLeg", CFrame.Angles(thigh + math.rad(g.lean), 0, 0))
+			local upper = pose(hips, side .. "UpperLeg", CFrame.Angles(thigh + math.rad(g.lean), 0, math.rad(-list)))
 			local lower = pose(upper, side .. "LowerLeg", CFrame.Angles(-knee, 0, 0))
 			pose(lower, side .. "Foot", CFrame.Angles(knee - thigh + math.rad(curve(g.toe, q)), 0, 0))
 			local arm = math.cos(2 * math.pi * (q - g.arm[3])) -- +1 fully forward
 			local shoulder = pose(chest, side .. "UpperArm", angles(g.arm[1] + g.arm[2] * arm, out * g.inward, out * (g.out + g.backOut * math.max(-arm, 0))))
-			local elbow = pose(shoulder, side .. "LowerArm", angles(g.elbow[1] + g.elbow[2] * arm))
-			pose(elbow, side .. "Hand", CFrame.identity)
+			local bend = math.cos(2 * math.pi * (q - g.arm[3] - LAG))
+			local elbow = pose(shoulder, side .. "LowerArm", angles(g.elbow[1] + g.elbow[2] * bend))
+			pose(elbow, side .. "Hand", angles(-g.flop * math.sin(2 * math.pi * (g.arm[3] + 2 * LAG - q))))
 		end
 		kf.Parent = seq
 	end
