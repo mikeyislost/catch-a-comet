@@ -991,7 +991,6 @@ local function attachToPlayer(player: Player, comet: Part): boolean
 	carrying[player] = comet
 	applySpeed(player)
 	refreshAttributes(player)
-	Fx:FireClient(player, "Pickup", comet.Position, comet.Color)
 	return true
 end
 
@@ -1247,6 +1246,7 @@ local function trySteal(thief: Player, owner: Player, padIndex: number, expected
 		comet:Destroy()
 		return
 	end
+	Fx:FireClient(thief, "Pickup", comet.Position, comet.Color)
 
 	Notify:FireClient(owner, ("%s stole your %s comet! Bonk them before they get home!"):format(thief.DisplayName, expected), "Bad")
 	Fx:FireClient(owner, "Alarm")

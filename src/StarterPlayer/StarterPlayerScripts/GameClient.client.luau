@@ -45,6 +45,7 @@ end
 
 -- Each sound's own level; play() scales it by the player's Game Volume
 local baseVolume: { [Sound]: number } = {}
+local baseSpeed: { [Sound]: number } = {}
 
 local function makeSound(id: string, volume: number, speed: number?): Sound
 	local s = Instance.new("Sound")
@@ -53,6 +54,7 @@ local function makeSound(id: string, volume: number, speed: number?): Sound
 	s.PlaybackSpeed = speed or 1
 	s.Parent = SoundService
 	baseVolume[s] = volume
+	baseSpeed[s] = speed or 1
 	return s
 end
 
@@ -69,10 +71,11 @@ local sounds = {
 	Click = makeSound("rbxassetid://88442833509532", 0.5),   -- ui-simple-button-click
 }
 
-local function play(name: string)
+local function play(name: string, playbackSpeed: number?)
 	local s = sounds[name]
 	if s and gameVolume * masterVolume > 0 then
 		s.Volume = baseVolume[s] * gameVolume * masterVolume
+		s.PlaybackSpeed = playbackSpeed or baseSpeed[s]
 		SoundService:PlayLocalSound(s)
 	end
 end
@@ -1649,10 +1652,12 @@ Fx.OnClientEvent:Connect(function(kind: string, position: any, color: Color3?)
 	elseif kind == "InviteMoment" then
 		showInvite()
 	elseif kind == "Pickup" then
-		play("Pickup")
+		-- Small pitch variation keeps repeated catches from sounding stamped out.
+		play("Pickup", 1.02 + math.random() * 0.06)
 		shake(0.3, 0.15)
 	elseif kind == "Deposit" then
-		play("Deposit")
+		-- The homecoming cue is a little lower and warmer than the pickup.
+		play("Deposit", 0.97 + math.random() * 0.05)
 		shake(0.6, 0.25)
 	elseif kind == "Bonk" then
 		play("Bonk")
