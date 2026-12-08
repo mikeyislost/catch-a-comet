@@ -566,7 +566,7 @@ local function drive(character: Model)
 			end
 		end
 	end
-	-- foot locking: a foot that is down stays on its spot in the world and the leg bends to reach it
+	-- feet: the clips give the body and the foot's tilt, this gives where each foot goes in the world
 	local legs = { Left = { fade = 0, offset = Vector3.zero }, Right = { fade = 0, offset = Vector3.zero } }
 	local pelvis = 0
 	local function get(part: string): any
@@ -591,8 +591,8 @@ local function drive(character: Model)
 		local ankleC0 = frames(ankle)
 		return (hipC1:Inverse() * kneeC0 * CFrame.Angles(math.rad(-(bent or 5)), 0, 0) * kneeC1:Inverse() * ankleC0).Position.Magnitude
 	end
-	-- two-bone reach: bend the knee to the right length, swing the hip onto the goal, keep the foot's angle
-	local function reach(hips: CFrame, hip: any, knee: any, ankle: any, target: CFrame)
+	-- two-bone reach: bend the knee to the right length, swing the hip onto the goal, turn the knee with the foot
+	local function reach(hips: CFrame, hip: any, knee: any, ankle: any, target: CFrame, twist: number)
 		local hipC0, kneeC0 = frames(hip), frames(knee)
 		local ankleC0, ankleC1 = frames(ankle)
 		local base = hips * hipC0
@@ -606,23 +606,59 @@ local function drive(character: Model)
 			local want = math.acos(math.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1))
 			knee.Transform = CFrame.Angles(want - (from - mid):Angle(tip - mid), 0, 0) * knee.Transform
 		end
+		local function turnHip(world: CFrame)
+			hip.Transform = base.Rotation:Inverse() * world * base.Rotation * hip.Transform
+		end
 		local tip = (child(child(hips, hip), knee) * ankleC0).Position
 		local axis = (tip - from):Cross(goal - from)
 		if axis.Magnitude > 1e-6 then
-			local swing = CFrame.fromAxisAngle(axis.Unit, (tip - from):Angle(goal - from))
-			hip.Transform = base.Rotation:Inverse() * swing * base.Rotation * hip.Transform
+			turnHip(CFrame.fromAxisAngle(axis.Unit, (tip - from):Angle(goal - from)))
+		end
+		if math.abs(twist) > 1e-3 then
+			turnHip(CFrame.fromAxisAngle((goal - from).Unit, -twist))
 		end
 		ankle.Transform = (child(child(hips, hip), knee) * ankleC0):ToObjectSpace(target * ankleC1).Rotation
 	end
+	local function flat(v: Vector3): Vector3
+		return Vector3.new(v.X, 0, v.Z)
+	end
+	local function yawBetween(a: Vector3, b: Vector3): number
+		return math.atan2(a:Cross(b).Y, a:Dot(b))
+	end
+	local function smooth(x: number): number
+		x = math.clamp(x, 0, 1)
+		return x * x * (3 - 2 * x)
+	end
+	local vel, turnRate, cadence, lastAt, lastPhase = Vector3.zero, 0, 1, nil, 0
+	-- where the clip's own foot is, in root space, at cycle phase p
+	local function clipFoot(side: string, name: string, p: number): Vector3
+		local cfs = gaits.Pose(name, p, stride[name])
+		local cf = CFrame.identity
+		for _, part in { "LowerTorso", side .. "UpperLeg", side .. "LowerLeg", side .. "Foot" } do
+			local c0, c1 = frames(get(part))
+			cf = cf * c0 * cfs[part] * c1:Inverse()
+		end
+		return cf.Position
+	end
+	-- A foot is either planted on its spot or travelling from the last spot to the next one. It leaves and arrives
+	-- with no speed over the ground, as real feet do, so nothing snaps and a planted foot cannot slide.
 	local function plantFeet(dt: number, at: CFrame, floorY: number)
-		local total, top, duty = 0, 0, 0
-		for name in stride do
-			local w = blend[name]
+		local total, top, duty, name = 0, 0, 0, nil
+		for n in stride do
+			local w = blend[n]
 			total += w
 			if w > top then
-				top, duty = w, gaits.Gaits[name].duty or gaits.Gaits[name].stance
+				top, name, duty = w, n, gaits.Gaits[n].duty or gaits.Gaits[n].stance
 			end
 		end
+		local heading = flat(at.LookVector).Unit
+		if lastAt and dt > 1e-4 then
+			local k = 1 - math.exp(-dt * 12)
+			vel = vel:Lerp(flat(at.Position - lastAt.Position) / dt, k)
+			turnRate += (yawBetween(flat(lastAt.LookVector).Unit, heading) / dt - turnRate) * k
+			cadence += (((phase - lastPhase) % 1) / dt - cadence) * k
+		end
+		lastAt, lastPhase = at, phase
 		local planting = grounded and not (hopKind or hanging or climbT) and total > 0.5
 		local rootJoint = get("LowerTorso")
 		if not rootJoint then
@@ -640,67 +676,104 @@ local function drive(character: Model)
 			local size = foot.Size / 2
 			local look = gait.LookVector
 			local pitch = math.asin(math.clamp(look.Y, -1, 1))
-			-- the foot rolls on its heel when the toe is up, on its toe when the heel is up
-			local sole = Vector3.new(0, -size.Y, pitch >= 0 and size.Z or -size.Z)
-			local stance = planting and (phase + (side == "Left" and 0 or 0.5)) % 1 < duty
-			if not stance then
-				leg.lock, leg.done = nil, false
-			end
 			local target: CFrame? = nil
-			if stance and not leg.done then
-				if not leg.lock then
-					local fwd = Vector3.new(look.X, 0, look.Z).Unit
-					local heel = gait * sole - (pitch >= 0 and Vector3.zero or fwd * size.Z * 2)
-					local hit = workspace:Raycast(Vector3.new(heel.X, floorY + 1.5, heel.Z), Vector3.new(0, -3, 0), params)
-					local ground = hit and hit.Position.Y or floorY
-					local low = math.min((gait * Vector3.new(0, -size.Y, size.Z)).Y, (gait * Vector3.new(0, -size.Y, -size.Z)).Y)
-					leg.lock = { heel = Vector3.new(heel.X, ground, heel.Z), fwd = fwd, lift = math.max(low - ground, 0) }
+			local twist = 0
+			if planting then
+				local q = (phase + (side == "Left" and 0 or 0.5)) % 1
+				local down = q < duty
+				local under = flat(gait.Position) + Vector3.yAxis * floorY
+				if not leg.spot then
+					leg.spot, leg.fwd, leg.early, leg.raise = under, flat(look).Unit, false, 0
+					leg.from = if down then nil else { spot = under, fwd = leg.fwd, q = q }
 				end
-				local lock = leg.lock
-				-- the spot is fixed at once, the foot comes down onto it: yanking it there snaps the knee straight
-				lock.lift = math.max(lock.lift - dt * 4, 0)
-				local hipC0, hipC1 = frames(hip)
-				local kneeC0, kneeC1 = frames(knee)
-				local ankleC0, ankleC1 = frames(ankle)
-				local length = longest(hip, knee, ankle)
+				if leg.early and down and q < leg.from.q then
+					leg.early = false -- a new step began
+				end
+				if down and not leg.early then
+					leg.from = nil
+				elseif not leg.from then
+					leg.from = { spot = leg.spot, fwd = leg.fwd, q = q }
+				end
+				local height, arriving = 0, 1
+				if leg.from then
+					local from = leg.from
+					local t = math.clamp(((q - from.q) % 1) / math.max((1 - from.q) % 1, 0.05), 0, 1)
+					local w = math.clamp((duty - 0.28) / 0.2, 0, 1) -- 1 walking, 0 jogging and sprinting
+					-- a walking foot leaves and arrives at rest; a running one eases less, or the short swing whips
+					local g = math.clamp((t - 0.06 * w) / (1 - 0.12 * w), 0, 1)
+					local s = smooth(g) + (g * g * g * (10 - 15 * g + 6 * g * g) - smooth(g)) * w
+					-- where this foot should come down: ahead of where the body will be by half a stance of travel
+					local wait = (1 - q) / math.max(cadence, 0.3)
+					local face = CFrame.Angles(0, math.clamp(turnRate * wait, -1, 1), 0) * heading
+					local offset = side == "Left" and 0 or 0.5
+					local a, b = clipFoot(side, name, offset), clipFoot(side, name, offset + duty)
+					local ahead = -(a.Z + b.Z) / 2 + vel.Magnitude * duty / math.max(cadence, 0.3) / 2
+					local land = flat(at.Position) + vel * wait + face * ahead + face:Cross(Vector3.yAxis) * (a.X + b.X) / 2
+					local hit = workspace:Raycast(Vector3.new(land.X, floorY + 1.5, land.Z), Vector3.new(0, -3, 0), params)
+					land += Vector3.yAxis * (hit and hit.Position.Y or floorY)
+					leg.spot = from.spot:Lerp(land, s)
+					leg.fwd = CFrame.Angles(0, yawBetween(from.fwd, face) * s, 0) * from.fwd
+					local low = math.min((gait * Vector3.new(0, -size.Y, size.Z)).Y, (gait * Vector3.new(0, -size.Y, -size.Z)).Y) - floorY
+					height = (math.max(low, 0) + 0.2 * math.sin(math.pi * t)) * smooth(t / 0.35) * smooth((1 - t) / 0.35)
+					arriving = smooth((t - 0.6) / 0.4) * w -- dipping for a running landing bounces
+				else
+					-- a planted foot only pivots on its ball once the body has turned well past it
+					local off = yawBetween(leg.fwd, heading)
+					local excess = math.abs(off) - 0.7
+					if excess > 0 then
+						local ball = leg.spot + leg.fwd * size.Z
+						leg.fwd = CFrame.Angles(0, math.sign(off) * math.min(excess, dt * 8), 0) * leg.fwd
+						leg.spot = ball - leg.fwd * size.Z
+					end
+				end
+				local hipC0 = frames(hip)
+				local _, ankleC1 = frames(ankle)
 				local from = (hips * hipC0).Position
-				-- the locked foot at a given pitch, and how far the hips would have to drop for the leg to reach it
+				local length = longest(hip, knee, ankle)
 				local comfort = longest(hip, knee, ankle, 18)
+				-- the foot at its spot with a given tilt, and how far the hips would have to drop for the leg to reach it
 				local function place(p: number, len: number): (CFrame, number)
-					local turn = CFrame.lookAlong(Vector3.zero, lock.fwd) * CFrame.Angles(p, 0, 0)
-					local pivot = (p >= 0 and lock.heel or lock.heel + lock.fwd * size.Z * 2) + Vector3.new(0, lock.lift, 0)
+					local turn = CFrame.lookAlong(Vector3.zero, leg.fwd) * CFrame.Angles(p, 0, 0)
+					local pivot = leg.spot + leg.fwd * (p >= 0 and -size.Z or size.Z) + Vector3.yAxis * height
 					local cf = turn + (pivot - turn * Vector3.new(0, -size.Y, p >= 0 and size.Z or -size.Z))
 					local d = (cf * ankleC1).Position - from
-					local out = Vector3.new(d.X, 0, d.Z).Magnitude
+					local out = flat(d).Magnitude
 					return cf, out < len and -d.Y - math.sqrt(len * len - out * out) or 9
 				end
-				local planted, over = place(pitch, comfort)
-				-- a trailing leg that is getting long lifts its heel onto the toe, so the knee keeps a bend and the hips need not dip
-				local behind = math.clamp(-lock.fwd:Dot((planted * ankleC1).Position - from) / 0.6, 0, 1)
-				if over > 0 and behind > 0 then
-					local lo, hi = 0, 0.7
-					for _ = 1, 8 do
-						local mid = (lo + hi) / 2
-						local _, o = place(pitch - mid, comfort)
-						if o > 0 then lo = mid else hi = mid end
+				-- a trailing leg that is getting long lifts its heel, so the knee keeps a bend and the hips need not dip
+				local raise = 0
+				if not leg.from then
+					local planted, over = place(pitch, comfort)
+					local behind = math.clamp(-leg.fwd:Dot((planted * ankleC1).Position - from) / 0.6, 0, 1)
+					if over > 0 and behind > 0 then
+						local lo, hi = 0, 0.7
+						for _ = 1, 8 do
+							local mid = (lo + hi) / 2
+							local _, o = place(pitch - mid, comfort)
+							if o > 0 then lo = mid else hi = mid end
+						end
+						raise = hi * behind
 					end
-					planted = place(pitch - hi * behind, comfort)
 				end
-				local _, need = place(math.asin(math.clamp(planted.LookVector.Y, -1, 1)), length)
-				local strayed = Vector3.new(planted.X - gait.X, 0, planted.Z - gait.Z).Magnitude
-				if need > 0.3 or strayed > 1.4 then
-					leg.lock, leg.done = nil, true -- out of reach (a sharp turn, a shove): lift early, never drag
-				else
-					target, drop = planted, math.max(drop, need)
-					leg.offset, leg.turn, leg.fade = at:VectorToObjectSpace(planted.Position - gait.Position), at.Rotation:Inverse() * planted.Rotation, 1
+				leg.raise += (raise - leg.raise) * (1 - math.exp(-dt * 20))
+				local cf, need = place(pitch - leg.raise, length)
+				if not leg.from and (need > 0.3 or flat(cf.Position - gait.Position).Magnitude > 1.4) then
+					leg.from, leg.early = { spot = leg.spot, fwd = leg.fwd, q = q }, true -- out of reach: step early
+				elseif need < 1 then
+					drop = math.max(drop, need * arriving)
+				end
+				target = cf
+				twist = math.clamp(yawBetween(heading, leg.fwd) * 0.5, -0.5, 0.5)
+				leg.offset, leg.turn, leg.fade = at:VectorToObjectSpace(cf.Position - gait.Position), at.Rotation:Inverse() * cf.Rotation, 1
+			else
+				leg.spot = nil
+				if leg.fade > 0 then
+					leg.fade = math.max(leg.fade - dt / 0.2, 0) -- ease back into the pose
+					local k = smooth(leg.fade)
+					target = gait.Rotation:Lerp(at.Rotation * leg.turn, k) + (gait.Position + at:VectorToWorldSpace(leg.offset) * k)
 				end
 			end
-			if not target and leg.fade > 0 then
-				leg.fade = math.max(leg.fade - dt / 0.15, 0) -- ease back into the pose after lift-off
-				local k = leg.fade * leg.fade * (3 - 2 * leg.fade)
-				target = gait.Rotation:Lerp(at.Rotation * leg.turn, k) + (gait.Position + at:VectorToWorldSpace(leg.offset) * k)
-			end
-			work[side] = { hip, knee, ankle, target }
+			work[side] = { hip, knee, ankle, target, twist }
 		end
 		pelvis += (math.max(drop, 0) - pelvis) * (1 - math.exp(-dt * (drop > pelvis and 18 or 8))) -- the hips give gently: a sudden drop reads as a bounce
 		if pelvis > 0.005 then
@@ -709,7 +782,7 @@ local function drive(character: Model)
 		end
 		for _, w in work do
 			if w[4] then
-				reach(hips, w[1], w[2], w[3], w[4])
+				reach(hips, w[1], w[2], w[3], w[4], w[5])
 			end
 		end
 	end
