@@ -659,7 +659,7 @@ local function drive(character: Model)
 			cadence += (((phase - lastPhase) % 1) / dt - cadence) * k
 		end
 		lastAt, lastPhase = at, phase
-		local planting = grounded and not (hopKind or hanging or climbT) and total > 0.5
+		local planting = grounded and not (hopKind or hanging or climbT) and total > 0.05
 		local rootJoint = get("LowerTorso")
 		if not rootJoint then
 			return
@@ -680,41 +680,59 @@ local function drive(character: Model)
 			local twist = 0
 			if planting then
 				local q = (phase + (side == "Left" and 0 or 0.5)) % 1
-				local down = q < duty
 				local under = flat(gait.Position) + Vector3.yAxis * floorY
+				local mine = heading:Cross(Vector3.yAxis) * (side == "Left" and -1 or 1)
+				local function across(p: Vector3): number -- how far a spot is on this foot's own side
+					return mine:Dot(flat(p - at.Position))
+				end
+				-- a step keeps its own progress, so a change of gait mid step cannot jump the foot
+				local function step(spot: Vector3)
+					local left = 1 - q
+					return { spot = spot, fwd = leg.fwd, t = 0, left = if left < 0.3 then left + 1 else left }
+				end
 				if not leg.spot then
-					leg.spot, leg.fwd, leg.early, leg.raise = under, flat(look).Unit, false, 0
-					leg.from = if down then nil else { spot = under, fwd = leg.fwd, q = q }
+					leg.spot, leg.fwd, leg.raise, leg.held = under, flat(look).Unit, 0, 0
+					leg.from = if q < duty then nil else step(under)
+				elseif leg.from then
+					local from, gone = leg.from, (q - leg.q) % 1
+					from.t += (1 - from.t) * math.min(gone / math.max(from.left, 1e-3), 1)
+					from.left -= gone
+					if from.left <= 0 then
+						leg.from = nil
+					end
+				elseif q >= duty and q < 0.85 then
+					leg.from = step(leg.spot)
 				end
-				if leg.early and down and q < leg.from.q then
-					leg.early = false -- a new step began
-				end
-				if down and not leg.early then
-					leg.from = nil
-				elseif not leg.from then
-					leg.from = { spot = leg.spot, fwd = leg.fwd, q = q }
-				end
+				leg.q, leg.held = q, if leg.from then 0 else leg.held + dt
 				local height, arriving = 0, 1
 				if leg.from then
 					local from = leg.from
-					local t = math.clamp(((q - from.q) % 1) / math.max((1 - from.q) % 1, 0.05), 0, 1)
+					local t = from.t
 					local w = math.clamp((duty - 0.28) / 0.2, 0, 1) -- 1 walking, 0 jogging and sprinting
 					-- a walking foot leaves and arrives at rest; a running one eases less, or the short swing whips
-					local g = math.clamp((t - 0.06 * w) / (1 - 0.12 * w), 0, 1)
+					local lead = if from.early then 0.2 else 0.06 * w
+					local g = math.clamp((t - lead) / (1 - lead - 0.06 * w), 0, 1)
 					local s = smooth(g) + (g * g * g * (10 - 15 * g + 6 * g * g) - smooth(g)) * w
 					-- where this foot should come down: ahead of where the body will be by half a stance of travel
-					local wait = (1 - q) / math.max(cadence, 0.3)
+					local wait = from.left / math.max(cadence, 0.3)
 					local face = CFrame.Angles(0, math.clamp(turnRate * wait, -1, 1), 0) * heading
 					local offset = side == "Left" and 0 or 0.5
 					local a, b = clipFoot(side, name, offset), clipFoot(side, name, offset + duty)
 					local ahead = -(a.Z + b.Z) / 2 + vel.Magnitude * duty / math.max(cadence, 0.3) / 2
-					local land = flat(at.Position) + vel * wait + face * ahead + face:Cross(Vector3.yAxis) * (a.X + b.X) / 2
+					local travel = CFrame.Angles(0, math.clamp(turnRate * wait, -2, 2) / 2, 0) * vel * wait -- the path curves in a turn
+					local land = flat(at.Position) + travel + face * ahead + face:Cross(Vector3.yAxis) * (a.X + b.X) / 2
 					local hit = workspace:Raycast(Vector3.new(land.X, floorY + 1.5, land.Z), Vector3.new(0, -3, 0), params)
 					land += Vector3.yAxis * (hit and hit.Position.Y or floorY)
-					leg.spot = from.spot:Lerp(land, s)
+					if not from.land then
+						from.land = land
+					elseif t < 0.85 then -- the aim settles before touchdown, or the heel skids
+						from.land = from.land:Lerp(land, 1 - math.exp(-dt * 18))
+					end
+					local spot = from.spot:Lerp(from.land, s)
+					leg.spot = spot + mine * math.max(0.2 - across(spot), 0) * smooth((t - 0.1) / 0.3) * smooth((0.95 - t) / 0.3) -- legs never cross in a turn
 					leg.fwd = CFrame.Angles(0, yawBetween(from.fwd, face) * s, 0) * from.fwd
 					local low = math.min((gait * Vector3.new(0, -size.Y, size.Z)).Y, (gait * Vector3.new(0, -size.Y, -size.Z)).Y) - floorY
-					height = (math.max(low, 0) + 0.2 * math.sin(math.pi * t)) * smooth(t / 0.35) * smooth((1 - t) / 0.35)
+					height = (math.max(low, 0) * (1 - w) + (0.2 - 0.03 * w) * math.sin(math.pi * t)) * smooth(t / 0.35) * smooth((1 - t) / 0.35)
 					arriving = smooth((t - 0.6) / 0.4) * w -- dipping for a running landing bounces
 				else
 					-- a planted foot only pivots on its ball once the body has turned well past it
@@ -757,8 +775,9 @@ local function drive(character: Model)
 				end
 				leg.raise += (raise - leg.raise) * (1 - math.exp(-dt * 20))
 				local cf, need = place(pitch - leg.raise, length)
-				if not leg.from and (need > 0.3 or flat(cf.Position - gait.Position).Magnitude > 1.4) then
-					leg.from, leg.early = { spot = leg.spot, fwd = leg.fwd, q = q }, true -- out of reach: step early
+				if not leg.from and leg.held > 0.05 and (need > 0.3 or flat(cf.Position - gait.Position).Magnitude > 1.4 or across(cf.Position) < -0.4) then
+					leg.from = step(leg.spot)
+					leg.from.early = true -- out of reach or crossed: step early, lifting before it travels
 				elseif need < 1 then
 					drop = math.max(drop, need * arriving)
 				end
@@ -770,7 +789,8 @@ local function drive(character: Model)
 				if leg.fade > 0 then
 					leg.fade = math.max(leg.fade - dt / 0.2, 0) -- ease back into the pose
 					local k = smooth(leg.fade)
-					target = gait.Rotation:Lerp(at.Rotation * leg.turn, k) + (gait.Position + at:VectorToWorldSpace(leg.offset) * k)
+					local lift = math.min(flat(leg.offset).Magnitude, 1) * 0.3 * math.sin(math.pi * k) -- step back, not drag
+					target = gait.Rotation:Lerp(at.Rotation * leg.turn, k) + (gait.Position + at:VectorToWorldSpace(leg.offset) * k + Vector3.yAxis * lift)
 				end
 			end
 			work[side] = { hip, knee, ankle, target, twist }
