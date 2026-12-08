@@ -2,7 +2,8 @@
 -- Our walk, jog and sprint, built in code from poses matched by eye to mikey's reference videos.
 -- Each leg table is 8 evenly spaced poses of one leg, starting as that foot touches down; the other
 -- leg is half a cycle later. Angles in degrees. +X swings a hanging limb forward.
--- Studio preview only (RegisterKeyframeSequence); publishing them as animation assets needs mikey's OK.
+-- Kinematic poses the joints from these every frame, so stride and cadence follow any speed
+-- (stride s: 1 = as written). Build makes a clip of the same poses for the pose review tool.
 
 local GaitClips = {}
 
@@ -60,11 +61,15 @@ local function warp(g, p: number): number
 	return p < d and p / d * g.stance or g.stance + (p - d) / (1 - d) * (1 - g.stance)
 end
 
--- one leg at phase p: thigh and knee (radians), then the ankle's forward and downward reach in studs
-local function leg(g, p: number)
+-- one leg at phase p and stride s: thigh and knee (radians), then the ankle's forward and downward reach in studs
+local function leg(g, p: number, s: number)
 	p = warp(g, p)
-	local thigh = math.rad(curve(g.thigh, p))
-	local knee = math.rad(math.max(curve(g.knee, p), 0)) -- never folds forward
+	local mean = 0
+	for _, v in g.thigh do
+		mean += v / #g.thigh
+	end
+	local thigh = math.rad(mean + (curve(g.thigh, p) - mean) * s)
+	local knee = math.rad(math.max(curve(g.knee, p), 0) * math.min(s, 1.1)) -- never folds forward
 	return thigh, knee, math.sin(thigh) + math.sin(thigh - knee), math.cos(thigh) + math.cos(thigh - knee)
 end
 
@@ -81,15 +86,65 @@ local function angles(x: number, y: number?, z: number?): CFrame
 	return CFrame.Angles(math.rad(x), math.rad(y or 0), math.rad(z or 0))
 end
 
+-- ground speed (studs/s) the feet match when one cycle takes g.period at stride s
+function GaitClips.Speed(name: string, s: number): number
+	local g = GAITS[name]
+	local duty = g.duty or g.stance
+	local _, _, front = leg(g, 0, s)
+	local _, _, back = leg(g, duty, s)
+	return (front - back) / (duty * g.period) * (g.grip or 1) -- grip: measured on the avatar
+end
+
+-- joint transforms by part name at cycle phase p and stride s
+function GaitClips.Pose(name: string, p: number, s: number): { [string]: CFrame }
+	local g = GAITS[name]
+	local duty = g.duty or g.stance
+	local _, _, _, midDown = leg(g, duty / 2, s) -- hips sit where the planted leg reaches mid step
+	local rise = -math.cos(4 * math.pi * (p - duty / 2)) -- lowest mid step, twice a cycle
+	if name == "Walk" then
+		rise = -rise -- a walk is highest over the planted leg
+	end
+	local swing = math.cos(2 * math.pi * p) -- +1 as the left foot touches down
+	local hipY = midDown - 2 + g.bob * s * (rise + (name == "Walk" and -1 or 1))
+	local over = math.cos(2 * math.pi * (p - duty / 2)) -- +1 with the weight on the left leg
+	local list = -g.list * over
+	local lean, lean2 = g.lean * (0.5 + 0.5 * s), g.chest * (0.5 + 0.5 * s)
+	local twist = g.twist * s
+	local nod = g.nod * math.cos(4 * math.pi * (p - duty / 2 - LAG))
+	-- the chest turns against the hips, a beat behind them
+	local turn = 0.5 * twist * (swing + math.cos(2 * math.pi * (p - 2 * LAG)))
+	-- the head stays on the road ahead whatever the body does
+	local late = math.cos(2 * math.pi * (p - LAG))
+	local out = {
+		LowerTorso = CFrame.new(-g.sway * over, hipY, 0) * angles(-lean, -0.5 * twist * swing, list),
+		UpperTorso = angles(-lean2 - nod, turn, -list),
+		Head = angles(0.8 * (lean + lean2) + 0.5 * nod, -0.5 * twist * late),
+	}
+	for offset, side in { [0] = "Left", [0.5] = "Right" } do
+		local sign = side == "Left" and -1 or 1
+		local q = p + offset
+		local thigh, knee = leg(g, q, s)
+		out[side .. "UpperLeg"] = CFrame.Angles(thigh + math.rad(lean), 0, math.rad(-list))
+		out[side .. "LowerLeg"] = CFrame.Angles(-knee, 0, 0)
+		out[side .. "Foot"] = CFrame.Angles(knee - thigh + math.rad(curve(g.toe, warp(g, q))), 0, 0)
+		local arm = math.cos(2 * math.pi * (q - g.arm[3])) -- +1 fully forward
+		out[side .. "UpperArm"] = angles(g.arm[1] + g.arm[2] * s * arm, sign * g.inward, sign * (g.out + g.backOut * s * math.max(-arm, 0)))
+		local bend = math.cos(2 * math.pi * (q - g.arm[3] - LAG))
+		out[side .. "LowerArm"] = angles(g.elbow[1] + g.elbow[2] * s * bend)
+		out[side .. "Hand"] = angles(-g.flop * s * math.sin(2 * math.pi * (g.arm[3] + 2 * LAG - q)))
+	end
+	return out
+end
+
+local TREE = { LowerTorso = "HumanoidRootPart", UpperTorso = "LowerTorso", Head = "UpperTorso" }
+for _, side in { "Left", "Right" } do
+	TREE[side .. "UpperLeg"], TREE[side .. "LowerLeg"], TREE[side .. "Foot"] = "LowerTorso", side .. "UpperLeg", side .. "LowerLeg"
+	TREE[side .. "UpperArm"], TREE[side .. "LowerArm"], TREE[side .. "Hand"] = "UpperTorso", side .. "UpperArm", side .. "LowerArm"
+end
+
 -- the clip and its own ground speed (studs/s at playback speed 1)
 function GaitClips.Build(name: string): (KeyframeSequence, number)
 	local g = GAITS[name]
-	local duty = g.duty or g.stance
-	local _, _, front = leg(g, 0)
-	local _, _, back = leg(g, duty)
-	local speed = (front - back) / (duty * g.period) * (g.grip or 1) -- grip: measured on the avatar
-	local _, _, _, midDown = leg(g, duty / 2) -- hips sit where the planted leg reaches mid step
-
 	local seq = Instance.new("KeyframeSequence")
 	seq.Loop = true
 	seq.Priority = Enum.AnimationPriority.Movement
@@ -97,49 +152,31 @@ function GaitClips.Build(name: string): (KeyframeSequence, number)
 		local p = i / SAMPLES
 		local kf = Instance.new("Keyframe")
 		kf.Time = p * g.period
-		local rise = -math.cos(4 * math.pi * (p - duty / 2)) -- lowest mid step, twice a cycle
-		if name == "Walk" then
-			rise = -rise -- a walk is highest over the planted leg
+		local made = { HumanoidRootPart = pose(kf, "HumanoidRootPart") }
+		local cfs = GaitClips.Pose(name, p, 1)
+		local function make(part: string): Pose
+			if not made[part] then
+				made[part] = pose(make(TREE[part]), part, cfs[part])
+			end
+			return made[part]
 		end
-		local swing = math.cos(2 * math.pi * p) -- +1 as the left foot touches down
-		local root = pose(kf, "HumanoidRootPart")
-		local hipY = midDown - 2 + g.bob * (rise + (name == "Walk" and -1 or 1))
-		local over = math.cos(2 * math.pi * (p - duty / 2)) -- +1 with the weight on the left leg
-		local list = -g.list * over
-		local hips = pose(root, "LowerTorso", CFrame.new(-g.sway * over, hipY, 0) * angles(-g.lean, -0.5 * g.twist * swing, list))
-		local nod = g.nod * math.cos(4 * math.pi * (p - duty / 2 - LAG))
-		-- the chest turns against the hips, a beat behind them
-		local turn = 0.5 * g.twist * (swing + math.cos(2 * math.pi * (p - 2 * LAG)))
-		local chest = pose(hips, "UpperTorso", angles(-g.chest - nod, turn, -list))
-		-- the head stays on the road ahead whatever the body does
-		local late = math.cos(2 * math.pi * (p - LAG))
-		pose(chest, "Head", angles(0.8 * (g.lean + g.chest) + 0.5 * nod, -0.5 * g.twist * late))
-		for offset, side in { [0] = "Left", [0.5] = "Right" } do
-			local out = side == "Left" and -1 or 1
-			local q = p + offset
-			local thigh, knee = leg(g, q)
-			local upper = pose(hips, side .. "UpperLeg", CFrame.Angles(thigh + math.rad(g.lean), 0, math.rad(-list)))
-			local lower = pose(upper, side .. "LowerLeg", CFrame.Angles(-knee, 0, 0))
-			pose(lower, side .. "Foot", CFrame.Angles(knee - thigh + math.rad(curve(g.toe, warp(g, q))), 0, 0))
-			local arm = math.cos(2 * math.pi * (q - g.arm[3])) -- +1 fully forward
-			local shoulder = pose(chest, side .. "UpperArm", angles(g.arm[1] + g.arm[2] * arm, out * g.inward, out * (g.out + g.backOut * math.max(-arm, 0))))
-			local bend = math.cos(2 * math.pi * (q - g.arm[3] - LAG))
-			local elbow = pose(shoulder, side .. "LowerArm", angles(g.elbow[1] + g.elbow[2] * bend))
-			pose(elbow, side .. "Hand", angles(-g.flop * math.sin(2 * math.pi * (g.arm[3] + 2 * LAG - q))))
+		for part in cfs do
+			make(part)
 		end
 		kf.Parent = seq
 	end
-	return seq, speed
+	return seq, GaitClips.Speed(name, 1)
 end
 
 -- Self-check: every gait's planted foot must travel front to back
 for name, g in GAITS do
 	local lastZ = math.huge
 	for i = 0, 10 do
-		local _, _, z = leg(g, (g.duty or g.stance) * i / 10 * 0.999)
+		local _, _, z = leg(g, (g.duty or g.stance) * i / 10 * 0.999, 1)
 		assert(z < lastZ, name .. ": planted foot must travel backwards")
 		lastZ = z
 	end
+	assert(GaitClips.Speed(name, 0.6) < GaitClips.Speed(name, 1.2), name .. ": a longer stride must cover more ground")
 end
 
 return GaitClips

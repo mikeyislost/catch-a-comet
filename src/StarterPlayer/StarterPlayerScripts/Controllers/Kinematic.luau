@@ -19,26 +19,20 @@ local pendingKnock: Vector3? = nil
 
 local STEP_DT = 1 / 60
 -- classic R15 animations (run, idle, jump, fall)
-local ANIMS = { Idle = "rbxassetid://507766666", Jog = "rbxassetid://507767714", Sprint = "rbxassetid://507767714", Jump = "rbxassetid://507765000", Fall = "rbxassetid://507767968", Walk = "rbxassetid://913402848", -- Back/StrafeL/StrafeR: generated placeholder clips (Eli redoes later)
+local ANIMS = { Idle = "rbxassetid://507766666", Jump = "rbxassetid://507765000", Fall = "rbxassetid://507767968", -- Back/StrafeL/StrafeR: generated placeholder clips (Eli redoes later)
 	Fidget = "rbxassetid://116932071799310", Back = "rbxassetid://93695669723318", StrafeL = "rbxassetid://86922191314931", StrafeR = "rbxassetid://140419466678198" }
 
--- our own walk, jog and sprint (GaitClips) play in Studio without an upload; a live game keeps the
--- stock walk and run until they are published.
--- NAT is each clip's own ground speed (studs/s): playback speed = move speed / NAT, so feet slide less.
-local NAT = { Walk = 8, Jog = 16, Sprint = 16, Back = 12.7, StrafeL = 14, StrafeR = 14 }
-if RunService:IsStudio() then
-	local ok, err = pcall(function()
-		local clips = require(ReplicatedStorage:WaitForChild("GaitClips"))
-		local provider = game:GetService("KeyframeSequenceProvider")
-		for _, name in { "Walk", "Jog", "Sprint" } do
-			local seq, speed = clips.Build(name)
-			ANIMS[name], NAT[name] = provider:RegisterKeyframeSequence(seq), speed
-		end
-	end)
-	if not ok then
-		warn("GaitClips:", err)
-	end
+-- our own walk, jog and sprint are posed in code (GaitClips), so any speed gets its own stride and cadence
+local gaits = require(ReplicatedStorage:WaitForChild("GaitClips"))
+-- a speed change is split between stride length and cadence; past these limits the feet slide
+local STRIDE_MIN, STRIDE_MAX, CADENCE_MIN, CADENCE_MAX = 0.6, 1.2, 0.65, 1.5
+local GAIT_JOINTS = { LowerTorso = "Root", UpperTorso = "Waist", Head = "Neck" }
+for _, side in { "Left", "Right" } do
+	GAIT_JOINTS[side .. "UpperLeg"], GAIT_JOINTS[side .. "LowerLeg"], GAIT_JOINTS[side .. "Foot"] = side .. "Hip", side .. "Knee", side .. "Ankle"
+	GAIT_JOINTS[side .. "UpperArm"], GAIT_JOINTS[side .. "LowerArm"], GAIT_JOINTS[side .. "Hand"] = side .. "Shoulder", side .. "Elbow", side .. "Wrist"
 end
+-- the strafe and backpedal clips' own ground speed (studs/s): playback speed = move speed / NAT
+local NAT = { Back = 12.7, StrafeL = 14, StrafeR = 14 }
 
 -- critically damped spring (Holden, "Spring-It-On"): smooth, no bounce, same at any frame rate
 local function spring(x: number, v: number, goal: number, halflife: number, dt: number): (number, number)
@@ -85,7 +79,9 @@ local function drive(character: Model)
 			return animator:LoadAnimation(anim)
 		end)
 		if ok then
-			track.Priority = name == "Fidget" and Enum.AnimationPriority.Action or Enum.AnimationPriority.Movement
+			track.Priority = name == "Fidget" and Enum.AnimationPriority.Action
+				or name == "Idle" and Enum.AnimationPriority.Core -- stays under the gaits
+				or Enum.AnimationPriority.Movement
 			track.Looped = name ~= "Jump" and name ~= "Fidget"
 			tracks[name] = track
 		end
@@ -123,35 +119,43 @@ local function drive(character: Model)
 		track:AdjustSpeed(speed or 1)
 	end
 
-	-- locomotion tracks fade by weight: one gait normally; while locked on, Jog, Back, StrafeL and StrafeR
-	-- mix by the move angle, so a diagonal is a blend of the two nearest clips.
-	-- MAXSPEED caps playback: past it the feet slide rather than the legs blurring.
-	local MAXSPEED = { Walk = 1.35, Jog = 1.3, Sprint = 1.3, Back = 2.4, StrafeL = 2.4, StrafeR = 2.4 }
+	-- locomotion fades by weight: one gait normally; while locked on, Jog, Back, StrafeL and StrafeR
+	-- mix by the move angle, so a diagonal is a blend of the two nearest. Walk, jog and sprint share one
+	-- cycle phase (0 = left foot down), so a gait change keeps the same foot forward.
+	local MAXSPEED = 2.4
 	local blend = { Walk = 0, Jog = 0, Sprint = 0, Back = 0, StrafeL = 0, StrafeR = 0 }
+	local stride = { Walk = 1, Jog = 1, Sprint = 1 }
+	local phase = 0
 	local function setBlend(target: { [string]: number }?, hs: number, dt: number)
 		local k = 1 - math.exp(-dt * 14)
+		local rate, total = 0, 0
 		for name, w in blend do
 			w += ((target and target[name] or 0) - w) * k
 			blend[name] = w
 			local track = tracks[name]
-			if track then
+			if stride[name] then
+				if w > 0.02 then
+					local s = math.clamp(math.sqrt(hs / gaits.Speed(name, 1)), STRIDE_MIN, STRIDE_MAX)
+					stride[name] = s
+					rate += w * math.clamp(hs / gaits.Speed(name, s), CADENCE_MIN, CADENCE_MAX) / gaits.Gaits[name].period
+					total += w
+				end
+			elseif track then
 				if w > 0.02 then
 					if not track.IsPlaying then
 						track:Play(0.1, w)
-						for other in blend do -- a gait change keeps the same foot forward
-							local o = tracks[other]
-							if other ~= name and o and o.IsPlaying and o.Length > 0 then
-								track.TimePosition = o.TimePosition / o.Length * track.Length
-								break
-							end
-						end
 					end
 					track:AdjustWeight(w, 0)
-					track:AdjustSpeed(math.clamp(hs / NAT[name], 0.5, MAXSPEED[name]))
+					track:AdjustSpeed(math.clamp(hs / NAT[name], 0.5, MAXSPEED))
 				elseif track.IsPlaying then
 					track:Stop(0.1)
 				end
 			end
+		end
+		if total > 0 then
+			phase = (phase + dt * rate / total) % 1
+		else
+			phase = 0
 		end
 	end
 
@@ -491,10 +495,7 @@ local function drive(character: Model)
 			setBlend(nil, hs, dt)
 			play(vel.Y > 0 and "Jump" or "Fall")
 		elseif hs > 1 then
-			if current and current ~= "Blend" then
-				tracks[current]:Stop(0.15)
-			end
-			current = "Blend"
+			play("Idle")
 			if lockedNow then
 				-- weights from the move direction relative to the body: forward, back, left, right components
 				local hv = vel * Vector3.new(1, 0, 1)
@@ -529,7 +530,38 @@ local function drive(character: Model)
 			j.Transform = CFrame.new(0, -(drop or 0), 0) * j.Transform * cf
 		end
 	end
+	local written = {} -- what we last wrote, so a joint no clip touched does not feed back into itself
+	local function poseGaits()
+		local mixed, total = nil, 0
+		for name, s in stride do
+			local w = blend[name]
+			if w > 0.02 then
+				total += w
+				local cfs = gaits.Pose(name, phase, s)
+				if mixed then
+					for part, cf in cfs do
+						mixed[part] = mixed[part]:Lerp(cf, w / total)
+					end
+				else
+					mixed = cfs
+				end
+			end
+		end
+		if not mixed then
+			return
+		end
+		for part, jointName in GAIT_JOINTS do
+			local j = joints[part] or joint(part, jointName)
+			if j then
+				joints[part] = j
+				local base = j.Transform == written[part] and CFrame.identity or j.Transform
+				j.Transform = base:Lerp(mixed[part], math.min(total, 1))
+				written[part] = j.Transform
+			end
+		end
+	end
 	local overlay = RunService.Stepped:Connect(function(_, dt)
+		poseGaits()
 		headTurn, headTurnV = spring(headTurn, headTurnV, turnAhead, 0.05, dt)
 		chestTurn, chestTurnV = spring(chestTurn, chestTurnV, turnAhead * 0.35, 0.07, dt)
 		squash, squashV = spring(squash, squashV, 0, landHalf, dt)
