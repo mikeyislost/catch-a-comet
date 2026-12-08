@@ -7,7 +7,8 @@
 
 local GaitClips = {}
 
--- thigh = from straight down (+ forward), knee = bend, toe = foot tilt (+ toe up)
+-- thigh = from straight down (+ forward), knee = bend, toe = foot tilt against the ground (+ toe up)
+-- The foot follows real gait: heel (jog) or ball (sprint) lands, flat, heel peels up, toe trails the shin in swing.
 -- stance = share of the pose table with the foot down; duty = share of the cycle it is down when that is
 -- shorter (running has a flight phase), lean/chest = forward lean of hips and chest
 -- arm = {middle, swing, forward peak phase}, elbow = {middle, swing}, out = arms away from the body
@@ -19,7 +20,7 @@ local GAITS = {
 		grip = 1, -- the poses below are fitted on the avatar so the planted foot stays put at the walk pace
 		thigh = { 33, 27.5, 22, 13, 3.5, -4, -10.5, -17.5, -23, -23, -16, 1.5, 22, 38, 48, 43 },
 		knee = { 2, 7.5, 15, 10.5, 4, 3, 5, 8, 16, 34.5, 53.5, 65, 67.5, 51, 29.5, 12.5 },
-		toe = { 14.5, 6, -3, -3.5, -2.5, -1.5, -1.5, -5, -12, -21, -26.5, -17, -4.5, 2, 6.5, 12.5 },
+		toe = { 22, 11, 0, 0, 0, -1, -7, -20, -40, -46, -34, -20, -8, 2, 14, 22 },
 		arm = { 2, 18, 0.5 }, elbow = { 14, 8 }, out = 6, backOut = 0, inward = 0,
 		sway = 0.09, list = 4, nod = 1.5, flop = 10,
 	},
@@ -27,7 +28,7 @@ local GAITS = {
 		period = 0.68, stance = 0.36, duty = 0.28, bob = 0.14, grip = 1.1, lean = 7, chest = 5, twist = 14,
 		thigh = { 36, 10, -20, -44, -22, 20, 62, 56 },
 		knee = { 20, 42, 26, 22, 88, 112, 70, 22 },
-		toe = { 10, 0, -8, -35, -30, -10, 0, 8 },
+		toe = { 16, 0, -22, -55, -85, -70, -8, 22 },
 		arm = { -24, 38, 0.45 }, elbow = { 58, 18 }, out = 9, backOut = 4, inward = 8,
 		sway = 0.06, list = 4, nod = 2, flop = 6,
 	},
@@ -35,7 +36,7 @@ local GAITS = {
 		period = 0.5, stance = 0.27, duty = 0.2, bob = 0.22, grip = 1.04, lean = 22, chest = 16, twist = 11,
 		thigh = { 40, 12, -40, -50, -25, 20, 65, 62 },
 		knee = { 35, 62, 15, 55, 112, 118, 95, 45 },
-		toe = { 5, 0, -35, -45, -30, -10, 0, 8 },
+		toe = { -8, -8, -45, -80, -100, -80, -22, 6 },
 		arm = { -2, 48, 0.4 }, elbow = { 66, 16 }, out = 8, backOut = 6, inward = 0,
 		sway = 0.04, list = 5, nod = 4, flop = 8,
 	},
@@ -128,7 +129,7 @@ function GaitClips.Pose(name: string, p: number, s: number): { [string]: CFrame 
 		local thigh, knee = leg(g, q, s)
 		out[side .. "UpperLeg"] = CFrame.Angles(thigh + math.rad(lean), 0, math.rad(-list))
 		out[side .. "LowerLeg"] = CFrame.Angles(-knee, 0, 0)
-		out[side .. "Foot"] = CFrame.Angles(knee - thigh + math.rad(curve(g.toe, warp(g, q))), 0, 0)
+		out[side .. "Foot"] = CFrame.Angles(knee - thigh + math.rad(curve(g.toe, warp(g, q)) * math.min(s, 1) ^ 3), 0, 0) -- small steps stay flatter or the toe scuffs
 		local arm = math.cos(2 * math.pi * (q - g.arm[3])) -- +1 fully forward
 		out[side .. "UpperArm"] = angles(g.arm[1] + g.arm[2] * reach * arm, sign * g.inward, sign * (g.out + g.backOut * reach * math.max(-arm, 0)))
 		local bend = math.cos(2 * math.pi * (q - g.arm[3] - LAG))
