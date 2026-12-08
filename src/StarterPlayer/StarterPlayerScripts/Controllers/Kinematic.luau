@@ -98,6 +98,7 @@ local function drive(character: Model)
 	end
 	local lockedNow = false
 	local walking = false
+	local moveGait = "Jog" -- the gait being asked for; kept while slowing down
 	local touchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 	local hopKind, hopT = nil, 0 -- shift lock sidehop ("L"/"R") or backflip ("B") in progress
 	local lean, turnRate, idleT = 0, 0, 0
@@ -261,6 +262,9 @@ local function drive(character: Model)
 			or (touchOnly and dir.Magnitude > 0.95)
 		local walkPace, jogPace, sprintPace = paces(speed)
 		local pace = walking and walkPace or sprinting and sprintPace or jogPace
+		if dir.Magnitude > 0.05 then
+			moveGait = (walking or dir.Magnitude < 0.5) and "Walk" or sprinting and "Sprint" or "Jog"
+		end
 		local want = dir * pace
 		if lockDir and dir.Magnitude > 0.05 then
 			-- locked on: sidestepping and backing up are slower than running forward
@@ -506,10 +510,8 @@ local function drive(character: Model)
 				end
 				setBlend(wt, hs, dt)
 			else
-				local top = humanoid.WalkSpeed
-				local walkAt, jogAt, sprintAt = paces(top)
-				local gait = hs < (walkAt + jogAt) / 2 and "Walk" or hs < (jogAt + sprintAt) / 2 and "Jog" or "Sprint"
-				setBlend({ [gait] = 1 }, hs, dt)
+				-- by what is asked for, not by speed: starting and stopping do not run through every gait
+				setBlend({ [moveGait] = 1 }, hs, dt)
 			end
 		else
 			setBlend(nil, hs, dt)
