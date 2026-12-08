@@ -9,7 +9,6 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local CameraRig = require(script.Parent.CameraRig)
 
 local Kinematic = {}
 
@@ -20,19 +19,24 @@ local pendingKnock: Vector3? = nil
 
 local STEP_DT = 1 / 60
 -- classic R15 animations (run, idle, jump, fall)
-local ANIMS = { Idle = "rbxassetid://507766666", Run = "rbxassetid://507767714", Jump = "rbxassetid://507765000", Fall = "rbxassetid://507767968", Walk = "rbxassetid://913402848", -- Back/StrafeL/StrafeR: generated placeholder clips (Eli redoes later)
+local ANIMS = { Idle = "rbxassetid://507766666", Jog = "rbxassetid://507767714", Sprint = "rbxassetid://507767714", Jump = "rbxassetid://507765000", Fall = "rbxassetid://507767968", Walk = "rbxassetid://913402848", -- Back/StrafeL/StrafeR: generated placeholder clips (Eli redoes later)
 	Fidget = "rbxassetid://116932071799310", Back = "rbxassetid://93695669723318", StrafeL = "rbxassetid://86922191314931", StrafeR = "rbxassetid://140419466678198" }
 
--- our own run (RunClip) plays in Studio without an upload; a live game keeps the stock run until it is published
-local runSpeed = 16
+-- our own walk, jog and sprint (GaitClips) play in Studio without an upload; a live game keeps the
+-- stock walk and run until they are published.
+-- NAT is each clip's own ground speed (studs/s): playback speed = move speed / NAT, so feet slide less.
+local NAT = { Walk = 8, Jog = 16, Sprint = 16, Back = 12.7, StrafeL = 14, StrafeR = 14 }
 if RunService:IsStudio() then
 	local ok, err = pcall(function()
-		local clip = require(ReplicatedStorage:WaitForChild("RunClip"))
-		ANIMS.Run = game:GetService("KeyframeSequenceProvider"):RegisterKeyframeSequence(clip.Build())
-		runSpeed = clip.Speed
+		local clips = require(ReplicatedStorage:WaitForChild("GaitClips"))
+		local provider = game:GetService("KeyframeSequenceProvider")
+		for _, name in { "Walk", "Jog", "Sprint" } do
+			local seq, speed = clips.Build(name)
+			ANIMS[name], NAT[name] = provider:RegisterKeyframeSequence(seq), speed
+		end
 	end)
 	if not ok then
-		warn("RunClip:", err)
+		warn("GaitClips:", err)
 	end
 end
 
@@ -80,6 +84,8 @@ local function drive(character: Model)
 	local hipL, hipR, kneeL, kneeR, waist -- found on first use: the limbs can arrive after the character
 	local strafeDir, strafeSmooth, strafePhase, strafeSpeed = 0, 0, 0, 0
 	local lockedNow = false
+	local walking = false
+	local touchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 	local hopKind, hopT = nil, 0 -- shift lock sidehop ("L"/"R") or backflip ("B") in progress
 	local lean, turnRate, settleT, idleT, lastSpeed = 0, 0, 0, 0, 0
 	local twist, twistGoal = 0, 0 -- shift lock: the body angles into forward diagonals (radians, drawn only)
@@ -99,12 +105,11 @@ local function drive(character: Model)
 		track:AdjustSpeed(speed or 1)
 	end
 
-	-- eight-way locomotion: Run, Back, StrafeL, StrafeR play together and fade by the move angle, so a
-	-- diagonal is a mix of the two nearest clips. NAT is each clip's own ground speed (studs/s, measured
-	-- roughly), so playback speed = move speed / NAT keeps the feet from sliding.
-	local NAT = { Run = runSpeed, Back = 12.7, StrafeL = 14, StrafeR = 14 }
-	local MAXSPEED = { Run = 1.6, Back = 2.4, StrafeL = 2.4, StrafeR = 2.4 }
-	local blend = { Run = 0, Back = 0, StrafeL = 0, StrafeR = 0 }
+	-- locomotion tracks fade by weight: one gait normally; while locked on, Jog, Back, StrafeL and StrafeR
+	-- mix by the move angle, so a diagonal is a blend of the two nearest clips.
+	-- MAXSPEED caps playback: past it the feet slide rather than the legs blurring.
+	local MAXSPEED = { Walk = 1.5, Jog = 1.25, Sprint = 1.25, Back = 2.4, StrafeL = 2.4, StrafeR = 2.4 }
+	local blend = { Walk = 0, Jog = 0, Sprint = 0, Back = 0, StrafeL = 0, StrafeR = 0 }
 	local function setBlend(target: { [string]: number }?, hs: number, dt: number)
 		local k = 1 - math.exp(-dt * 14)
 		for name, w in blend do
@@ -115,6 +120,13 @@ local function drive(character: Model)
 				if w > 0.02 then
 					if not track.IsPlaying then
 						track:Play(0.1, w)
+						for other in blend do -- a gait change keeps the same foot forward
+							local o = tracks[other]
+							if other ~= name and o and o.IsPlaying and o.Length > 0 then
+								track.TimePosition = o.TimePosition / o.Length * track.Length
+								break
+							end
+						end
 					end
 					track:AdjustWeight(w, 0)
 					track:AdjustSpeed(math.clamp(hs / NAT[name], 0.5, MAXSPEED[name]))
@@ -222,14 +234,21 @@ local function drive(character: Model)
 		-- horizontal velocity toward the wanted velocity
 		local dir = knocked and Vector3.zero or humanoid.MoveDirection
 		local speed = humanoid.WalkSpeed
-		local lockDir = CameraRig.LockedFacing()
+		-- shift lock only moves the camera: the body turns where you steer. Targeting (later) sets
+		-- lockDir to the target, which brings back strafing, backing up, sidehop and backflip.
+		local lockDir: Vector3? = nil
 		lockedNow = lockDir ~= nil
-		local want = dir * speed
+		-- three gaits: jog by default, hold R (or L3) to sprint, C toggles walk (a light stick walks too)
+		local sprinting = UserInputService:IsKeyDown(Enum.KeyCode.R)
+			or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL3)
+			or (touchOnly and dir.Magnitude > 0.95)
+		local pace = walking and math.min(kin.WalkPace, speed * 0.5) or sprinting and speed or speed * kin.JogShare
+		local want = dir * pace
 		if lockDir and dir.Magnitude > 0.05 then
-			-- shift lock: sidestepping and backing up are slower than running forward
+			-- locked on: sidestepping and backing up are slower than running forward
 			local right = Vector3.new(-lockDir.Z, 0, lockDir.X)
 			local f, r = dir:Dot(lockDir), dir:Dot(right)
-			want = (lockDir * f * (f >= 0 and 1 or kin.BackSpeed) + right * r * kin.StrafeSpeed) * speed
+			want = (lockDir * f * (f >= 0 and 1 or kin.BackSpeed) + right * r * kin.StrafeSpeed) * pace
 		end
 		local hv = Vector3.new(vel.X, 0, vel.Z)
 		local time
@@ -248,7 +267,7 @@ local function drive(character: Model)
 		vel = Vector3.new(hv.X, vel.Y, hv.Z)
 		local oldFace = face
 		if lockDir then
-			-- shift lock: face where the camera looks, strafing included
+			-- locked on: face the target, strafing included
 			face = face:Lerp(lockDir, 1 - math.exp(-dt * kin.Turn * 2))
 			face = face.Magnitude > 0.01 and face.Unit or lockDir
 		elseif dir.Magnitude > 0.05 then
@@ -266,7 +285,7 @@ local function drive(character: Model)
 		if buffer > 0 and (grounded or coyote > 0) and not knocked then
 			local kind, right = nil, lockDir and Vector3.new(-lockDir.Z, 0, lockDir.X)
 			if lockDir and right and dir.Magnitude > 0.3 then
-				-- shift lock: jumping sideways is a sidehop, jumping backwards a backflip
+				-- locked on: jumping sideways is a sidehop, jumping backwards a backflip
 				local f, r = dir:Dot(lockDir), dir:Dot(right)
 				if f < -0.6 and math.abs(r) < 0.6 then
 					kind = "B"
@@ -451,8 +470,8 @@ local function drive(character: Model)
 				-- weights from the move direction relative to the body: forward, back, left, right components
 				local hv = vel * Vector3.new(1, 0, 1)
 				local fz, rt = hv:Dot(face) / hs, hv:Dot(Vector3.new(-face.Z, 0, face.X)) / hs
-				local wt = { Run = math.max(fz, 0), Back = math.max(-fz, 0), StrafeR = math.max(rt, 0), StrafeL = math.max(-rt, 0) }
-				local sum = wt.Run + wt.Back + wt.StrafeR + wt.StrafeL
+				local wt = { Jog = math.max(fz, 0), Back = math.max(-fz, 0), StrafeR = math.max(rt, 0), StrafeL = math.max(-rt, 0) }
+				local sum = wt.Jog + wt.Back + wt.StrafeR + wt.StrafeL
 				for name, v in wt do
 					wt[name] = v / sum
 				end
@@ -462,7 +481,10 @@ local function drive(character: Model)
 				end
 				setBlend(wt, hs, dt)
 			else
-				setBlend({ Run = 1 }, hs, dt)
+				local top = humanoid.WalkSpeed
+				local walkAt, jogAt = math.min(kin.WalkPace, top * 0.5), top * kin.JogShare
+				local gait = hs < (walkAt + jogAt) / 2 and "Walk" or hs < (jogAt + top) / 2 and "Jog" or "Sprint"
+				setBlend({ [gait] = 1 }, hs, dt)
 			end
 		else
 			setBlend(nil, hs, dt)
@@ -500,6 +522,11 @@ local function drive(character: Model)
 	local pressed = UserInputService.JumpRequest:Connect(function()
 		buffer, jumpHeld = kin.JumpBuffer, true
 	end)
+	local toggleWalk = UserInputService.InputBegan:Connect(function(input, processed)
+		if not processed and input.KeyCode == Enum.KeyCode.C then
+			walking = not walking
+		end
+	end)
 	local released = UserInputService.InputEnded:Connect(function(input)
 		if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonA then
 			jumpHeld = false
@@ -518,6 +545,7 @@ local function drive(character: Model)
 		overlay:Disconnect()
 		pressed:Disconnect()
 		released:Disconnect()
+		toggleWalk:Disconnect()
 		touch:Disconnect()
 	end)
 end
