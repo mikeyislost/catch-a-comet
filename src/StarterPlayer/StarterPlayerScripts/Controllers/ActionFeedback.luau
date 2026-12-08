@@ -1,11 +1,10 @@
 -- ActionFeedback (ModuleScript in StarterPlayerScripts.Controllers)
 -- Shared game-feel recipes for the three actions players repeat most:
--- collect, carry/run, and deposit. The server owns the result; this module owns
+-- collect, carry, and deposit. The server owns the result; this module owns
 -- the short local presentation. Effects are intentionally small, causal, and
 -- reduced automatically on low detail settings.
 
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Debris = game:GetService("Debris")
 local Workspace = game:GetService("Workspace")
@@ -16,10 +15,6 @@ local player = Players.LocalPlayer
 
 local GOLD = Color3.fromRGB(255, 214, 92)
 local CYAN = Color3.fromRGB(100, 232, 255)
-
-local function reducedMotion(): boolean
-	return player:GetAttribute("Set_Shake") == false
-end
 
 local function highDetail(): boolean
 	return player:GetAttribute("Set_HighDetail") ~= false
@@ -127,16 +122,6 @@ local function depositFeedback(position: any, color: Color3?)
 end
 
 local carried = false
-local nextStep = 0
-
-local function stepFeedback(root: BasePart)
-	local ground = root.Position - Vector3.new(0, 2.7, 0)
-	local tint = carried and GOLD or CYAN
-	-- This is the movement layer: a low-cost contact echo, not a permanent
-	-- particle trail. It gives the run a readable cadence and becomes warmer
-	-- while carrying something valuable.
-	orb(ground, tint, 0.12, carried and 0.7 or 0.5, 0.16)
-end
 
 local function onCarryChanged()
 	local nowCarried = player:GetAttribute("Carrying") == true
@@ -144,7 +129,6 @@ local function onCarryChanged()
 		return
 	end
 	carried = nowCarried
-	nextStep = 0
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if root then
@@ -162,32 +146,6 @@ function ActionFeedback.Init(c)
 	player:GetAttributeChangedSignal("Carrying"):Connect(onCarryChanged)
 	player.CharacterAdded:Connect(function()
 		carried = player:GetAttribute("Carrying") == true
-		nextStep = 0
-	end)
-end
-
-function ActionFeedback.Start()
-	RunService.Heartbeat:Connect(function()
-		local character = player.Character
-		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-		if not root or not humanoid or humanoid.Health <= 0 then
-			return
-		end
-		local velocity = root.AssemblyLinearVelocity
-		local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
-		local moving = speed > 4 and humanoid.MoveDirection.Magnitude > 0.1
-		if not moving then
-			nextStep = 0
-			return
-		end
-		local now = os.clock()
-		if now >= nextStep then
-			nextStep = now + (carried and 0.34 or 0.42)
-			if highDetail() and not reducedMotion() then
-				stepFeedback(root)
-			end
-		end
 	end)
 end
 
