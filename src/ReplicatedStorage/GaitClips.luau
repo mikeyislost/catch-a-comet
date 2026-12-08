@@ -7,21 +7,22 @@
 local GaitClips = {}
 
 -- thigh = from straight down (+ forward), knee = bend, toe = foot tilt (+ toe up)
--- stance = share of the cycle a foot is down, lean/chest = forward lean of hips and chest
+-- stance = share of the pose table with the foot down; duty = share of the cycle it is down when that is
+-- shorter (running has a flight phase), lean/chest = forward lean of hips and chest
 -- arm = {middle, swing, forward peak phase}, elbow = {middle, swing}, out = arms away from the body
 -- weight: sway = hips over the planted foot (studs), list = free hip drops, nod = chest dips after a landing,
 -- flop = the hand trails the arm. Elbows, hands and head run behind what drives them (overlap).
 local GAITS = {
 	Walk = {
-		period = 0.9, stance = 0.5, bob = 0.05, lean = 2, chest = 2, twist = 6,
-		thigh = { 28, 20, 5, -8, -20, -10, 15, 32 },
+		period = 0.9, stance = 0.5, bob = 0.08, lean = 2, chest = 2, twist = 14,
+		thigh = { 32, 23, 6, -10, -24, -12, 18, 37 },
 		knee = { 3, 18, 6, 4, 12, 45, 62, 28 },
 		toe = { 18, 0, 0, 0, -12, -30, -5, 10 },
 		arm = { 2, 18, 0.5 }, elbow = { 14, 8 }, out = 6, backOut = 0, inward = 0,
 		sway = 0.09, list = 4, nod = 1.5, flop = 10,
 	},
 	Jog = {
-		period = 0.533, stance = 0.32, bob = 0.12, lean = 7, chest = 6, twist = 14,
+		period = 0.533, stance = 0.36, duty = 0.25, bob = 0.12, lean = 7, chest = 6, twist = 14,
 		thigh = { 28, 10, -14, -34, -30, -2, 35, 45 },
 		knee = { 20, 40, 30, 28, 90, 112, 85, 38 },
 		toe = { 8, 0, -5, -35, -35, -15, 0, 8 },
@@ -29,7 +30,7 @@ local GAITS = {
 		sway = 0.06, list = 5, nod = 3, flop = 12,
 	},
 	Sprint = {
-		period = 0.5, stance = 0.25, bob = 0.22, lean = 22, chest = 16, twist = 16,
+		period = 0.5, stance = 0.27, duty = 0.2, bob = 0.22, lean = 22, chest = 16, twist = 16,
 		thigh = { 40, 12, -40, -50, -25, 20, 65, 62 },
 		knee = { 35, 62, 15, 55, 112, 118, 95, 45 },
 		toe = { 5, 0, -35, -45, -30, -10, 0, 8 },
@@ -51,8 +52,16 @@ local function curve(keys: { number }, p: number): number
 	return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
 end
 
+-- cycle phase to pose table phase: the planted part of the table plays in duty, the swing gets the rest
+local function warp(g, p: number): number
+	local d = g.duty or g.stance
+	p %= 1
+	return p < d and p / d * g.stance or g.stance + (p - d) / (1 - d) * (1 - g.stance)
+end
+
 -- one leg at phase p: thigh and knee (radians), then the ankle's forward and downward reach in studs
 local function leg(g, p: number)
+	p = warp(g, p)
 	local thigh = math.rad(curve(g.thigh, p))
 	local knee = math.rad(math.max(curve(g.knee, p), 0)) -- never folds forward
 	return thigh, knee, math.sin(thigh) + math.sin(thigh - knee), math.cos(thigh) + math.cos(thigh - knee)
@@ -74,10 +83,11 @@ end
 -- the clip and its own ground speed (studs/s at playback speed 1)
 function GaitClips.Build(name: string): (KeyframeSequence, number)
 	local g = GAITS[name]
+	local duty = g.duty or g.stance
 	local _, _, front = leg(g, 0)
-	local _, _, back = leg(g, g.stance)
-	local speed = (front - back) / (g.stance * g.period)
-	local _, _, _, midDown = leg(g, g.stance / 2) -- hips sit where the planted leg reaches mid step
+	local _, _, back = leg(g, duty)
+	local speed = (front - back) / (duty * g.period)
+	local _, _, _, midDown = leg(g, duty / 2) -- hips sit where the planted leg reaches mid step
 
 	local seq = Instance.new("KeyframeSequence")
 	seq.Loop = true
@@ -86,18 +96,20 @@ function GaitClips.Build(name: string): (KeyframeSequence, number)
 		local p = i / SAMPLES
 		local kf = Instance.new("Keyframe")
 		kf.Time = p * g.period
-		local rise = -math.cos(4 * math.pi * (p - g.stance / 2)) -- lowest mid step, twice a cycle
+		local rise = -math.cos(4 * math.pi * (p - duty / 2)) -- lowest mid step, twice a cycle
 		if name == "Walk" then
 			rise = -rise -- a walk is highest over the planted leg
 		end
 		local swing = math.cos(2 * math.pi * p) -- +1 as the left foot touches down
 		local root = pose(kf, "HumanoidRootPart")
 		local hipY = midDown - 2 + g.bob * (rise + (name == "Walk" and -1 or 1))
-		local over = math.cos(2 * math.pi * (p - g.stance / 2)) -- +1 with the weight on the left leg
+		local over = math.cos(2 * math.pi * (p - duty / 2)) -- +1 with the weight on the left leg
 		local list = -g.list * over
 		local hips = pose(root, "LowerTorso", CFrame.new(-g.sway * over, hipY, 0) * angles(-g.lean, -0.5 * g.twist * swing, list))
-		local nod = g.nod * math.cos(4 * math.pi * (p - g.stance / 2 - LAG))
-		local chest = pose(hips, "UpperTorso", angles(-g.chest - nod, g.twist * swing, -list))
+		local nod = g.nod * math.cos(4 * math.pi * (p - duty / 2 - LAG))
+		-- the chest turns against the hips, a beat behind them
+		local turn = 0.5 * g.twist * (swing + math.cos(2 * math.pi * (p - 2 * LAG)))
+		local chest = pose(hips, "UpperTorso", angles(-g.chest - nod, turn, -list))
 		-- the head stays on the road ahead whatever the body does
 		local late = math.cos(2 * math.pi * (p - LAG))
 		pose(chest, "Head", angles(0.8 * (g.lean + g.chest) + 0.5 * nod, -0.5 * g.twist * late))
@@ -107,7 +119,7 @@ function GaitClips.Build(name: string): (KeyframeSequence, number)
 			local thigh, knee = leg(g, q)
 			local upper = pose(hips, side .. "UpperLeg", CFrame.Angles(thigh + math.rad(g.lean), 0, math.rad(-list)))
 			local lower = pose(upper, side .. "LowerLeg", CFrame.Angles(-knee, 0, 0))
-			pose(lower, side .. "Foot", CFrame.Angles(knee - thigh + math.rad(curve(g.toe, q)), 0, 0))
+			pose(lower, side .. "Foot", CFrame.Angles(knee - thigh + math.rad(curve(g.toe, warp(g, q))), 0, 0))
 			local arm = math.cos(2 * math.pi * (q - g.arm[3])) -- +1 fully forward
 			local shoulder = pose(chest, side .. "UpperArm", angles(g.arm[1] + g.arm[2] * arm, out * g.inward, out * (g.out + g.backOut * math.max(-arm, 0))))
 			local bend = math.cos(2 * math.pi * (q - g.arm[3] - LAG))
@@ -123,7 +135,7 @@ end
 for name, g in GAITS do
 	local lastZ = math.huge
 	for i = 0, 10 do
-		local _, _, z = leg(g, g.stance * i / 10)
+		local _, _, z = leg(g, (g.duty or g.stance) * i / 10 * 0.999)
 		assert(z < lastZ, name .. ": planted foot must travel backwards")
 		lastZ = z
 	end

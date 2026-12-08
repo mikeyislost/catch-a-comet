@@ -144,9 +144,12 @@ Config.Movement = {
 		JumpBuffer = 0.1,     -- seconds an early jump press is remembered
 		AirAccel = 0.35,      -- seconds to change speed in the air (ground uses RunAccel/CarryAccel)
 		MaxFall = 160,        -- terminal speed
-		Turn = 16,            -- body turn smoothing (higher = snappier)
-		WalkPace = 7,         -- walk speed, studs/s (C toggles)
-		JogShare = 0.65,      -- default jog as a share of WalkSpeed; sprint (hold Shift) is the full WalkSpeed
+		Turn = 10,            -- body turn smoothing (higher = snappier); the head turns ahead of it
+		WalkPace = 5,         -- walk speed, studs/s (C toggles)
+		JogShare = 0.43,      -- default jog as a share of WalkSpeed
+		SprintShare = 0.65,   -- sprint (hold Shift) as a share of WalkSpeed
+		JogMin = 12,          -- ...a slow character still jogs and sprints at least this fast (never past WalkSpeed)
+		SprintMin = 16,
 		StrafeSpeed = 0.5,    -- locked on: sideways speed as a fraction of run speed
 		BackSpeed = 0.35,     -- locked on: backwards speed as a fraction of run speed
 		HopSpeed = 38,        -- locked on: sidehop (jump while moving sideways) studs/s
@@ -158,7 +161,8 @@ Config.Movement = {
 		LeanTurn = 0.04,      -- body roll into a turn, rad per rad/s of turning
 		LeanMax = 0.2,        -- most the body rolls into a turn, rad
 		LeanFwd = 0.08,       -- forward lean at full run, rad
-		SettleTime = 0.3,     -- forward settle when stopping, s
+		LeanAccel = 0.01,     -- lean into speeding up and back into braking, rad per stud/s of change
+		LeanAccelMax = 0.18,  -- most that lean adds, rad
 		FidgetAfter = 7,      -- idle seconds before a fidget animation
 		LedgeReach = 1.2,     -- how far in front of the body a ledge is looked for
 		LedgeMin = 3.0,       -- ledge top must be this far above the feet to grab (studs)

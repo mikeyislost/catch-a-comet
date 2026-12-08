@@ -40,6 +40,22 @@ if RunService:IsStudio() then
 	end
 end
 
+-- critically damped spring (Holden, "Spring-It-On"): smooth, no bounce, same at any frame rate
+local function spring(x: number, v: number, goal: number, halflife: number, dt: number): (number, number)
+	local y = 2 * math.log(2) / halflife
+	local j0 = x - goal
+	local j1 = v + j0 * y
+	local e = math.exp(-y * dt)
+	return e * (j0 + j1 * dt) + goal, e * (v - y * dt * j1)
+end
+
+-- walk, jog and sprint speeds for a character whose top speed is WalkSpeed
+local function paces(top: number): (number, number, number)
+	return math.min(kin.WalkPace, top * 0.5),
+		math.max(top * kin.JogShare, math.min(top, kin.JogMin)),
+		math.max(top * kin.SprintShare, math.min(top, kin.SprintMin))
+end
+
 local function drive(character: Model)
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
 	local root = character:WaitForChild("HumanoidRootPart") :: BasePart
@@ -74,20 +90,21 @@ local function drive(character: Model)
 			tracks[name] = track
 		end
 	end
-	-- shift lock sidestep: the legs are bent in code over the idle pose (no animation asset needed)
 	local function joint(partName: string, jointName: string): any
 		local part = character:FindFirstChild(partName)
 		local m = part and part:FindFirstChild(jointName)
 		-- the live character drives its limbs through AnimationConstraints (older rigs: Motor6D); both have Transform
 		return m and (m:IsA("Motor6D") or m:IsA("AnimationConstraint")) and m or nil
 	end
-	local hipL, hipR, kneeL, kneeR, waist -- found on first use: the limbs can arrive after the character
-	local strafeDir, strafeSmooth, strafePhase, strafeSpeed = 0, 0, 0, 0
 	local lockedNow = false
 	local walking = false
 	local touchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 	local hopKind, hopT = nil, 0 -- shift lock sidehop ("L"/"R") or backflip ("B") in progress
-	local lean, turnRate, settleT, idleT, lastSpeed = 0, 0, 0, 0, 0
+	local lean, turnRate, idleT = 0, 0, 0
+	local lagSpeed, leanF, leanFV = 0, 0, 0 -- speed a moment ago (so speeding up and braking show) and the forward lean
+	-- procedural layer: how far the wanted direction is from the body, and how hard the knees are giving
+	local turnAhead, headTurn, headTurnV, chestTurn, chestTurnV = 0, 0, 0, 0, 0
+	local squash, squashV, landHalf = 0, 0, 0.12
 	local twist, twistGoal = 0, 0 -- shift lock: the body angles into forward diagonals (radians, drawn only)
 	local current
 	local function play(name: string, speed: number?)
@@ -108,7 +125,7 @@ local function drive(character: Model)
 	-- locomotion tracks fade by weight: one gait normally; while locked on, Jog, Back, StrafeL and StrafeR
 	-- mix by the move angle, so a diagonal is a blend of the two nearest clips.
 	-- MAXSPEED caps playback: past it the feet slide rather than the legs blurring.
-	local MAXSPEED = { Walk = 1.5, Jog = 1.25, Sprint = 1.25, Back = 2.4, StrafeL = 2.4, StrafeR = 2.4 }
+	local MAXSPEED = { Walk = 1.35, Jog = 1.3, Sprint = 1.3, Back = 2.4, StrafeL = 2.4, StrafeR = 2.4 }
 	local blend = { Walk = 0, Jog = 0, Sprint = 0, Back = 0, StrafeL = 0, StrafeR = 0 }
 	local function setBlend(target: { [string]: number }?, hs: number, dt: number)
 		local k = 1 - math.exp(-dt * 14)
@@ -242,7 +259,8 @@ local function drive(character: Model)
 		local sprinting = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
 			or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonL3)
 			or (touchOnly and dir.Magnitude > 0.95)
-		local pace = walking and math.min(kin.WalkPace, speed * 0.5) or sprinting and speed or speed * kin.JogShare
+		local walkPace, jogPace, sprintPace = paces(speed)
+		local pace = walking and walkPace or sprinting and sprintPace or jogPace
 		local want = dir * pace
 		if lockDir and dir.Magnitude > 0.05 then
 			-- locked on: sidestepping and backing up are slower than running forward
@@ -272,8 +290,9 @@ local function drive(character: Model)
 			face = face.Magnitude > 0.01 and face.Unit or lockDir
 		elseif dir.Magnitude > 0.05 then
 			local d = (dir * Vector3.new(1, 0, 1)).Unit
-			face = face:Lerp(d, 1 - math.exp(-dt * kin.Turn))
-			face = face.Magnitude > 0.01 and face.Unit or d
+			-- turn by angle: blending the vectors stalls when you steer straight back
+			local a = math.atan2(face:Cross(d).Y, face:Dot(d))
+			face = CFrame.Angles(0, a * (1 - math.exp(-dt * kin.Turn)), 0):VectorToWorldSpace(face).Unit
 		end
 		turnRate = oldFace:Cross(face).Y / math.max(dt, 1e-3) -- rad/s, left turn positive
 
@@ -339,7 +358,7 @@ local function drive(character: Model)
 		feet = slide(feet, Vector3.new(vel.X, 0, vel.Z) * dt)
 
 		-- vertical
-		local landed = false
+		local landed, fall = false, -vel.Y
 		if grounded and vel.Y <= 0 then
 			-- walk up steps and stay glued to the ground in one cast down from step height
 			local hit = cast(feet + Vector3.new(0, step + 0.1, 0), flat, Vector3.new(0, -(step + kin.SnapDown), 0))
@@ -372,6 +391,11 @@ local function drive(character: Model)
 			end
 		end
 		if landed then
+			if not grounded and fall > 20 then
+				-- knees give with the fall speed; moving off recovers faster than standing
+				landHalf = Vector3.new(vel.X, 0, vel.Z).Magnitude > 3 and 0.07 or 0.12
+				squashV += math.clamp(fall / 100, 0, 1) * (2 * math.log(2) / landHalf) * math.exp(1)
+			end
 			grounded, coyote = true, kin.Coyote
 		elseif grounded then
 			grounded, coyote = false, kin.Coyote -- walked off a ledge
@@ -415,20 +439,15 @@ local function drive(character: Model)
 		end
 		drawFace = CFrame.Angles(0, -twist, 0):VectorToWorldSpace(drawFace)
 		local at = Vector3.new(drawFeet.X, smoothY + footOffset, drawFeet.Z)
-		-- body tilt: roll into turns, lean forward with speed, settle when stopping, hop roll and backflip spin
+		-- body tilt: roll into turns, lean with speed and acceleration, hop roll and backflip spin
 		local flatSpeed = (vel * Vector3.new(1, 0, 1)).Magnitude
-		local frac = math.clamp(flatSpeed / 40, 0, 1)
+		local frac = math.clamp(flatSpeed / 30, 0, 1)
 		local rollGoal = lockedNow and 0 or math.clamp(turnRate * kin.LeanTurn, -kin.LeanMax, kin.LeanMax) * frac
 		lean += (rollGoal - lean) * (1 - math.exp(-dt * 12))
-		local pitch, roll = -kin.LeanFwd * frac, lean
-		if flatSpeed < 2 and lastSpeed > 15 then
-			settleT = kin.SettleTime
-		end
-		lastSpeed = flatSpeed
-		if settleT > 0 then
-			settleT = math.max(settleT - dt, 0)
-			pitch -= 0.14 * math.sin(math.pi * (1 - settleT / kin.SettleTime))
-		end
+		lagSpeed += (flatSpeed - lagSpeed) * (1 - math.exp(-dt * 7))
+		local push = math.clamp((flatSpeed - lagSpeed) * kin.LeanAccel, -kin.LeanAccelMax, kin.LeanAccelMax)
+		leanF, leanFV = spring(leanF, leanFV, -kin.LeanFwd * frac - push, 0.1, dt)
+		local pitch, roll = leanF, lean
 		if hopKind then
 			hopT += dt
 			if grounded and hopT > 0.15 then
@@ -444,7 +463,13 @@ local function drive(character: Model)
 		root.AssemblyLinearVelocity = shown
 		root.AssemblyAngularVelocity = Vector3.zero
 		local hs = (vel * Vector3.new(1, 0, 1)).Magnitude
-		strafeDir, twistGoal = 0, 0
+		twistGoal = 0
+		-- the head and chest turn to where you are steering before the body gets there
+		local steer = humanoid.MoveDirection
+		turnAhead = 0
+		if not (lockedNow or hopKind or hanging or climbT) and steer.Magnitude > 0.05 then
+			turnAhead = math.clamp(math.atan2(face:Cross(steer).Y, face:Dot(steer)), -0.87, 0.87)
+		end
 		local fidget = tracks.Fidget
 		if hs > 1 or not grounded then
 			idleT = 0
@@ -482,8 +507,8 @@ local function drive(character: Model)
 				setBlend(wt, hs, dt)
 			else
 				local top = humanoid.WalkSpeed
-				local walkAt, jogAt = math.min(kin.WalkPace, top * 0.5), top * kin.JogShare
-				local gait = hs < (walkAt + jogAt) / 2 and "Walk" or hs < (jogAt + top) / 2 and "Jog" or "Sprint"
+				local walkAt, jogAt, sprintAt = paces(top)
+				local gait = hs < (walkAt + jogAt) / 2 and "Walk" or hs < (jogAt + sprintAt) / 2 and "Jog" or "Sprint"
 				setBlend({ [gait] = 1 }, hs, dt)
 			end
 		else
@@ -492,31 +517,36 @@ local function drive(character: Model)
 		end
 		twist += (twistGoal - twist) * (1 - math.exp(-dt * 10))
 	end)
-	-- Stepped is the one signal that runs before the animator applies, so the bend lands on this frame's pose
+	-- procedural layer over the playing clip (Stepped runs after the animator writes Transform):
+	-- head and chest lead a turn, and the knees give on landing
+	local joints = {} -- found on first use: the limbs can arrive after the character
+	local function bend(partName: string, jointName: string, cf: CFrame, drop: number?)
+		local j = joints[partName] or joint(partName, jointName)
+		if j then
+			joints[partName] = j
+			j.Transform = CFrame.new(0, -(drop or 0), 0) * j.Transform * cf
+		end
+	end
 	local overlay = RunService.Stepped:Connect(function(_, dt)
-		strafeSmooth += (strafeDir - strafeSmooth) * (1 - math.exp(-dt * 12))
-		local w = math.abs(strafeSmooth)
-		if w < 0.02 then
+		headTurn, headTurnV = spring(headTurn, headTurnV, turnAhead, 0.05, dt)
+		chestTurn, chestTurnV = spring(chestTurn, chestTurnV, turnAhead * 0.35, 0.07, dt)
+		squash, squashV = spring(squash, squashV, 0, landHalf, dt)
+		local s = math.clamp(squash, 0, 1)
+		local function x(deg: number): CFrame
+			return CFrame.Angles(math.rad(deg) * s, 0, 0)
+		end
+		bend("UpperTorso", "Waist", x(-30) * CFrame.Angles(0, chestTurn, 0))
+		bend("Head", "Neck", x(15) * CFrame.Angles(0, headTurn * 0.8, 0))
+		if s < 0.01 then
 			return
 		end
-		hipL = hipL or joint("LeftUpperLeg", "LeftHip")
-		hipR = hipR or joint("RightUpperLeg", "RightHip")
-		kneeL = kneeL or joint("LeftLowerLeg", "LeftKnee")
-		kneeR = kneeR or joint("RightLowerLeg", "RightKnee")
-		waist = waist or joint("UpperTorso", "Waist")
-		if not (hipL and hipR and kneeL and kneeR) then
-			return
-		end
-		local s = strafeSmooth > 0 and 1 or -1
-		strafePhase += dt * math.min(strafeSpeed / 4, 3) * math.pi * 2
-		local liftR, liftL = math.max(0, math.sin(strafePhase)), math.max(0, -math.sin(strafePhase))
-		-- Transform is written by the animation each frame, so we add on top of it
-		hipR.Transform *= CFrame.Angles(0, 0, (s * 0.4 * liftR - s * 0.08 * (1 - liftR)) * w)
-		hipL.Transform *= CFrame.Angles(0, 0, (s * 0.4 * liftL - s * 0.08 * (1 - liftL)) * w)
-		kneeR.Transform *= CFrame.Angles(-0.7 * liftR * w, 0, 0)
-		kneeL.Transform *= CFrame.Angles(-0.7 * liftL * w, 0, 0)
-		if waist then
-			waist.Transform *= CFrame.Angles(0, 0, -s * 0.07 * w) -- lean into the move
+		bend("LowerTorso", "Root", CFrame.identity, 0.7 * s)
+		for _, side in { "Left", "Right" } do
+			bend(side .. "UpperLeg", side .. "Hip", x(50))
+			bend(side .. "LowerLeg", side .. "Knee", x(-100))
+			bend(side .. "Foot", side .. "Ankle", x(50))
+			local out = side == "Left" and -1 or 1
+			bend(side .. "UpperArm", side .. "Shoulder", CFrame.Angles(0, 0, math.rad(35) * out * s))
 		end
 	end)
 	local pressed = UserInputService.JumpRequest:Connect(function()
