@@ -667,6 +667,7 @@ local function drive(character: Model)
 				local function across(p: Vector3): number -- how far a spot is on this foot's own side
 					return mine:Dot(flat(p - at.Position))
 				end
+				under += mine * math.max(size.X + 0.03 - across(under), 0) -- the legs keep a foot's width apart
 				local down = q < duty or q > 0.95 -- set down a touch early: a foot skimming the ground reads as slip
 				if not leg.spot then
 					leg.spot, leg.fwd, leg.raise, leg.lift = under, heading, 0, 0
@@ -677,7 +678,7 @@ local function drive(character: Model)
 					leg.lock, leg.bad = false, false
 					-- carry the speed too, so the foot leaves from rest instead of snapping to the clip's pace
 					leg.gap, leg.gapV = flat(leg.spot - under), -flat(under - leg.under) / math.max(dt, 1e-3)
-				elseif down and leg.gap.Magnitude < 0.25 and leg.lift < 0.05 then
+				elseif down and leg.gap.Magnitude < 0.1 and leg.lift < 0.05 then
 					leg.lock = true -- before moving it again, so it holds where it was last drawn
 				end
 				leg.under = under
@@ -685,8 +686,7 @@ local function drive(character: Model)
 				local height, arriving, lift = 0, 1, 0
 				if not leg.lock then
 					leg.gap, leg.gapV = spring(leg.gap, leg.gapV, Vector3.zero, 0.05, dt)
-					local spot = under + leg.gap
-					leg.spot = spot + mine * math.max(0.2 - across(spot), 0) -- legs never cross
+					leg.spot = under + leg.gap
 					leg.fwd = CFrame.Angles(0, yawBetween(leg.fwd, heading) * (1 - math.exp(-dt * 18)), 0) * leg.fwd
 					if not down then
 						local t = (q - duty) / (1 - duty)
@@ -708,6 +708,9 @@ local function drive(character: Model)
 						leg.fwd = CFrame.Angles(0, math.sign(off) * math.min(excess, dt * 8), 0) * leg.fwd
 						leg.spot = ball - leg.fwd * size.Z
 					end
+				end
+				if not leg.lock then
+					leg.spot += mine * math.max(0.22 - across(leg.spot), 0) -- a leftover gap never carries a foot across
 				end
 				leg.lift += (lift - leg.lift) * (1 - math.exp(-dt * 25))
 				height += leg.lift
@@ -742,8 +745,8 @@ local function drive(character: Model)
 				end
 				leg.raise += (raise - leg.raise) * (1 - math.exp(-dt * 20))
 				local cf, need = place(pitch - leg.raise, length)
-				-- too far from the clip, out of reach, crossed or twisted: let go next frame
-				leg.bad = leg.lock and (need > 0.3 or flat(cf.Position - gait.Position).Magnitude > 1.4 or across(cf.Position) < -0.4 or math.abs(yawBetween(leg.fwd, heading)) > 1.4)
+				-- too far from the clip, out of reach, crossing or twisted: let go next frame
+				leg.bad = leg.lock and (need > 0.3 or across(cf.Position) < 0.22 or flat(cf.Position - gait.Position).Magnitude > 1.4 or math.abs(yawBetween(leg.fwd, heading)) > 1.4)
 				if need < 1 and not leg.bad then
 					drop = math.max(drop, need * arriving)
 				end

@@ -20,7 +20,7 @@ local GAITS = {
 		grip = 1, -- the poses below are fitted on the avatar so the planted foot stays put at the walk pace
 		thigh = { 33, 27.5, 22, 13, 3.5, -4, -10.5, -17.5, -23, -23, -16, 1.5, 22, 38, 48, 43 },
 		knee = { 2, 7.5, 15, 10.5, 4, 3, 5, 8, 16, 34.5, 53.5, 65, 67.5, 51, 29.5, 12.5 },
-		toe = { 22, 11, 0, 0, 0, -1, -7, -20, -40, -46, -34, -20, -8, 2, 14, 22 },
+		toe = { 18, 11, 4, 0, -2, -7, -15, -27, -40, -42, -34, -22, -10, 2, 12, 18 },
 		arm = { 2, 18, 0.5 }, elbow = { 14, 8 }, out = 6, backOut = 0, inward = 0,
 		sway = 0.09, list = 4, nod = 1.5, flop = 10,
 	},
