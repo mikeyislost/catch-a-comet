@@ -23,6 +23,19 @@ local STEP_DT = 1 / 60
 local ANIMS = { Idle = "rbxassetid://507766666", Run = "rbxassetid://507767714", Jump = "rbxassetid://507765000", Fall = "rbxassetid://507767968", Walk = "rbxassetid://913402848", -- Back/StrafeL/StrafeR: generated placeholder clips (Eli redoes later)
 	Fidget = "rbxassetid://116932071799310", Back = "rbxassetid://93695669723318", StrafeL = "rbxassetid://86922191314931", StrafeR = "rbxassetid://140419466678198" }
 
+-- our own run (RunClip) plays in Studio without an upload; a live game keeps the stock run until it is published
+local runSpeed = 16
+if RunService:IsStudio() then
+	local ok, err = pcall(function()
+		local clip = require(ReplicatedStorage:WaitForChild("RunClip"))
+		ANIMS.Run = game:GetService("KeyframeSequenceProvider"):RegisterKeyframeSequence(clip.Build())
+		runSpeed = clip.Speed
+	end)
+	if not ok then
+		warn("RunClip:", err)
+	end
+end
+
 local function drive(character: Model)
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
 	local root = character:WaitForChild("HumanoidRootPart") :: BasePart
@@ -89,7 +102,7 @@ local function drive(character: Model)
 	-- eight-way locomotion: Run, Back, StrafeL, StrafeR play together and fade by the move angle, so a
 	-- diagonal is a mix of the two nearest clips. NAT is each clip's own ground speed (studs/s, measured
 	-- roughly), so playback speed = move speed / NAT keeps the feet from sliding.
-	local NAT = { Run = 16, Back = 12.7, StrafeL = 14, StrafeR = 14 }
+	local NAT = { Run = runSpeed, Back = 12.7, StrafeL = 14, StrafeR = 14 }
 	local MAXSPEED = { Run = 1.6, Back = 2.4, StrafeL = 2.4, StrafeR = 2.4 }
 	local blend = { Run = 0, Back = 0, StrafeL = 0, StrafeR = 0 }
 	local function setBlend(target: { [string]: number }?, hs: number, dt: number)

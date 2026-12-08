@@ -1618,6 +1618,12 @@ end
 local lastAlarm = -math.huge
 local fxHandlers = {} -- [kind] = fn(a, b): Fx kinds handled by Controllers (ctx.OnFx)
 Fx.OnClientEvent:Connect(function(kind: string, position: any, color: Color3?)
+	-- Controllers receive semantic events first, then this core keeps legacy global feedback.
+	-- That lets local recipes add timing/visual polish without moving game authority to the client.
+	local handler = fxHandlers[kind]
+	if handler then
+		handler(position, color)
+	end
 	if kind == "MeteorHint" and typeof(position) == "Instance" and color then
 		-- a faint tint of the rarity this meteor would be for you (other players see their own)
 		local meteor = position :: BasePart
@@ -1713,8 +1719,6 @@ Fx.OnClientEvent:Connect(function(kind: string, position: any, color: Color3?)
 		task.delay(2, function()
 			holder:Destroy()
 		end)
-	elseif fxHandlers[kind] then
-		fxHandlers[kind](position, color)
 	end
 end)
 
