@@ -192,6 +192,7 @@ local function drive(character: Model)
 	local jumpHeld, cut = false, false
 	-- ledge grab: hanging on a ledge, or pulling up onto it (climbT is the time into the pull)
 	local hanging, climbT, grabCool = false, nil, 0
+	local grabAge = 0
 	local hangNormal, hangTop, hangPoint = Vector3.zero, 0, Vector3.zero
 	local climbFrom, climbTo = Vector3.zero, Vector3.zero
 	local acc, lastFilter = 0, os.clock()
@@ -365,6 +366,7 @@ local function drive(character: Model)
 						local rel = probe.Position.Y - feet.Y
 						if rel >= kin.LedgeMin and rel <= kin.LedgeMax then
 							hanging, hangNormal, hangTop, hangPoint = true, n, probe.Position.Y, wp
+							face, grabAge = -n, 0
 							local hx = wp + n * (w / 2 + 0.02)
 							feet = Vector3.new(hx.X, probe.Position.Y - kin.HangDrop, hx.Z)
 							vel = Vector3.zero
@@ -548,6 +550,30 @@ local function drive(character: Model)
 		end
 	end
 	local written = {} -- what we last wrote, so a joint no clip touched does not feed back into itself
+	local function rotation(x: number, y: number?, z: number?): CFrame
+		return CFrame.Angles(math.rad(x), math.rad(y or 0), math.rad(z or 0))
+	end
+	local function standingPose(): { [string]: CFrame }
+		local breath = math.sin(idleT * 1.8)
+		local shift = math.sin(idleT * 0.73)
+		return {
+			LowerTorso = CFrame.new(0.025 + 0.018 * shift, -0.025, 0) * rotation(0, -2, 1 + shift),
+			UpperTorso = rotation(-1.5 + breath, 3, -1.5 - 0.6 * shift),
+			Head = rotation(1 - 0.5 * breath, -1.5, 0.7),
+			LeftUpperArm = rotation(2 + breath, 2, -5),
+			RightUpperArm = rotation(-2 - breath, -1, 6),
+			LeftLowerArm = rotation(9),
+			RightLowerArm = rotation(13),
+			LeftHand = rotation(-3, 0, -2),
+			RightHand = rotation(-4, 0, 2),
+			LeftUpperLeg = rotation(4, -5, -2),
+			RightUpperLeg = rotation(2, 5, 2),
+			LeftLowerLeg = rotation(-7),
+			RightLowerLeg = rotation(-5),
+			LeftFoot = rotation(3, 0, 1),
+			RightFoot = rotation(3, 0, -1),
+		}
+	end
 	local function poseGaits()
 		local mixed, total = nil, 0
 		for name, s in stride do
@@ -564,7 +590,10 @@ local function drive(character: Model)
 				end
 			end
 		end
-		if not mixed then
+		local fidget = tracks.Fidget
+		local idle = grounded and current == "Idle" and total < 0.995
+			and not (fidget and fidget.IsPlaying) and not player:GetAttribute("Carrying") and standingPose()
+		if not (mixed or idle) then
 			return
 		end
 		for part, jointName in GAIT_JOINTS do
@@ -572,7 +601,8 @@ local function drive(character: Model)
 			if j then
 				joints[part] = j
 				local base = j.Transform == written[part] and CFrame.identity or j.Transform
-				j.Transform = base:Lerp(mixed[part], math.min(total, 1))
+				local rest = idle and idle[part] or base
+				j.Transform = if mixed then rest:Lerp(mixed[part], math.min(total, 1)) else rest
 				written[part] = j.Transform
 			end
 		end
@@ -603,7 +633,8 @@ local function drive(character: Model)
 		return (hipC1:Inverse() * kneeC0 * CFrame.Angles(math.rad(-(bent or 5)), 0, 0) * kneeC1:Inverse() * ankleC0).Position.Magnitude
 	end
 	-- two-bone reach: bend the knee to the right length, swing the hip onto the goal, turn the knee with the foot
-	local function reach(hips: CFrame, hip: any, knee: any, ankle: any, target: CFrame, twist: number)
+	local function reach(hips: CFrame, hip: any, knee: any, ankle: any, target: CFrame, twist: number, isArm: boolean?)
+		local bendSign = if isArm then 1 else -1
 		local hipC0, kneeC0 = frames(hip), frames(knee)
 		local ankleC0, ankleC1 = frames(ankle)
 		local base = hips * hipC0
@@ -613,9 +644,9 @@ local function drive(character: Model)
 			local mid = (child(hips, hip) * kneeC0).Position
 			local tip = (child(child(hips, hip), knee) * ankleC0).Position
 			local a, b = (mid - from).Magnitude, (tip - mid).Magnitude
-			local d = math.clamp((goal - from).Magnitude, math.abs(a - b) + 0.01, longest(hip, knee, ankle))
+			local d = math.clamp((goal - from).Magnitude, math.abs(a - b) + 0.01, longest(hip, knee, ankle, -5 * bendSign))
 			local want = math.acos(math.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1))
-			knee.Transform = CFrame.Angles(want - (from - mid):Angle(tip - mid), 0, 0) * knee.Transform
+			knee.Transform = CFrame.Angles(bendSign * ((from - mid):Angle(tip - mid) - want), 0, 0) * knee.Transform
 		end
 		local function turnHip(world: CFrame)
 			hip.Transform = base.Rotation:Inverse() * world * base.Rotation * hip.Transform
@@ -801,6 +832,81 @@ local function drive(character: Model)
 			end
 		end
 	end
+	local hangingDrawY, hangingOffsetY = 0, 0
+	local function poseLedge(dt: number, at: CFrame)
+		if not (hanging or climbT) then
+			if grounded then
+				hangingOffsetY = 0
+			elseif hangingOffsetY < -0.001 then
+				-- Let the falling collision root catch up to the lowered hang pose.
+				local fallen = math.max(hangingDrawY - at.Y, 0)
+				local release = math.max(1 - fallen / (-2 * hangingOffsetY), 0)
+				local rootJoint = get("LowerTorso")
+				if rootJoint then
+					local base = if rootJoint.Transform == written.LowerTorso then CFrame.identity else rootJoint.Transform
+					local shift = at:VectorToObjectSpace(Vector3.yAxis * (hangingOffsetY * release * release))
+					rootJoint.Transform = CFrame.new(shift) * base
+					written.LowerTorso = rootJoint.Transform
+				end
+			end
+			return
+		end
+		grabAge += dt
+		local progress = if climbT then math.clamp(climbT / kin.ClimbTime, 0, 1) else 0
+		local grip = smooth(grabAge / 0.1)
+		local lift = smooth(progress / 0.65)
+		local over = smooth((progress - 0.38) / 0.62)
+		local stand = smooth((progress - 0.63) / 0.37)
+		local tuck = lift * (1 - stand)
+		local ledge = Vector3.new(hangPoint.X, hangTop, hangPoint.Z)
+		local front = -hangNormal
+		local right = front:Cross(Vector3.yAxis)
+		local standRoot = Vector3.new(climbTo.X, hangTop + 0.1 + footOffset, climbTo.Z)
+		local hangRoot = ledge + hangNormal * (w / 2 + skin) - Vector3.yAxis * 2.0
+		local visual = hangRoot
+		if climbT then
+			local horizontal = hangRoot:Lerp(standRoot, over)
+			local up = hangRoot.Y + (standRoot.Y - 0.65 - hangRoot.Y) * lift + 0.65 * stand
+			visual = Vector3.new(horizontal.X, up, horizontal.Z)
+		end
+		hangingDrawY = at.Y
+		hangingOffsetY = if hanging then grip * (visual.Y - at.Y) else 0
+		local function set(part: string, target: CFrame)
+			local j = get(part)
+			if j then
+				local base = if j.Transform == written[part] then CFrame.identity else j.Transform
+				j.Transform = base:Lerp(target, grip)
+				written[part] = j.Transform
+			end
+		end
+		set("LowerTorso", CFrame.new(at:VectorToObjectSpace(visual - at.Position)) * rotation(-4 - 30 * tuck))
+		set("UpperTorso", rotation(2 - 18 * tuck, 5 * tuck))
+		set("Head", rotation(-10 * (1 - lift) + 24 * tuck))
+		local hips, waist = get("LowerTorso"), get("UpperTorso")
+		local chest = hips and waist and child(child(at, hips), waist)
+		for _, side in { "Left", "Right" } do
+			local sign = if side == "Left" then -1 else 1
+			local lead = if side == "Left" then 1 else 0.65
+			set(side .. "UpperLeg", rotation((12 + 7 * sign) * (1 - stand) + 64 * tuck * lead, 0, 3 * sign))
+			set(side .. "LowerLeg", rotation(-18 * (1 - stand) - 73 * tuck * lead))
+			set(side .. "Foot", rotation(8 * (1 - stand) + 18 * tuck))
+			local release = smooth((progress - (if side == "Left" then 0.51 else 0.56)) / 0.30)
+			set(side .. "UpperArm", rotation((137 - 95 * lift) * (1 - stand), 0, sign * (10 + 14 * tuck)))
+			set(side .. "LowerArm", rotation((28 + 45 * tuck) * (1 - stand)))
+			set(side .. "Hand", CFrame.identity)
+			local shoulder, elbow, wrist = get(side .. "UpperArm"), get(side .. "LowerArm"), get(side .. "Hand")
+			if chest and shoulder and elbow and wrist and release < 1 then
+				local hand = child(child(child(chest, shoulder), elbow), wrist)
+				local handPart = character:FindFirstChild(side .. "Hand")
+				local clearance = if handPart and handPart:IsA("BasePart") then handPart.Size.Z * 0.5 else 0.15
+				local palm = ledge + right * (sign * 0.75) + front * 0.13 + Vector3.yAxis * (clearance + 0.02)
+				local target = CFrame.lookAlong(palm, front) * rotation(90)
+				reach(chest, shoulder, elbow, wrist, hand:Lerp(target, grip * (1 - release)), 0, true)
+				written[side .. "UpperArm"], written[side .. "LowerArm"], written[side .. "Hand"] =
+					shoulder.Transform, elbow.Transform, wrist.Transform
+			end
+		end
+	end
 	posture = function(dt: number, at: CFrame, floorY: number)
 		poseGaits()
 		headTurn, headTurnV = spring(headTurn, headTurnV, turnAhead, 0.05, dt)
@@ -823,6 +929,7 @@ local function drive(character: Model)
 			end
 		end
 		plantFeet(dt, at, floorY)
+		poseLedge(dt, at)
 	end
 	local hold = RunService.Heartbeat:Connect(function()
 		if character.Parent and humanoid.Health > 0 then
