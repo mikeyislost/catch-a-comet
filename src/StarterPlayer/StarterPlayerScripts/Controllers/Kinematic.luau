@@ -653,8 +653,8 @@ local function drive(character: Model)
 		return (hipC1:Inverse() * kneeC0 * CFrame.Angles(math.rad(-(bent or 5)), 0, 0) * kneeC1:Inverse() * ankleC0).Position.Magnitude
 	end
 	-- two-bone reach: bend the knee to the right length, swing the hip onto the goal, turn the knee with the foot
-	local function reach(hips: CFrame, hip: any, knee: any, ankle: any, target: CFrame, twist: number, isArm: boolean?)
-		local bendSign = if isArm then 1 else -1
+	local function reach(hips: CFrame, hip: any, knee: any, ankle: any, target: CFrame, twist: number, elbowDirection: Vector3?, elbowWeight: number?)
+		local bendSign = if elbowDirection then 1 else -1
 		local hipC0, kneeC0 = frames(hip), frames(knee)
 		local ankleC0, ankleC1 = frames(ankle)
 		local base = hips * hipC0
@@ -676,7 +676,18 @@ local function drive(character: Model)
 		if axis.Magnitude > 1e-6 then
 			turnHip(CFrame.fromAxisAngle(axis.Unit, (tip - from):Angle(goal - from)))
 		end
-		if math.abs(twist) > 1e-3 then
+		if elbowDirection and (goal - from).Magnitude > 1e-3 then
+			-- Turning the arm around the shoulder-to-wrist line changes where the elbow points
+			-- without moving the wrist. Aim outward and down instead of folding up beside the head.
+			local line = (goal - from).Unit
+			local elbow = (child(hips, hip) * kneeC0).Position - from
+			local current = elbow - line * elbow:Dot(line)
+			local desired = elbowDirection - line * elbowDirection:Dot(line)
+			if current.Magnitude > 1e-3 and desired.Magnitude > 1e-3 then
+				local angle = math.atan2(line:Dot(current:Cross(desired)), current:Dot(desired))
+				turnHip(CFrame.fromAxisAngle(line, angle * (elbowWeight or 1)))
+			end
+		elseif math.abs(twist) > 1e-3 then
 			turnHip(CFrame.fromAxisAngle((goal - from).Unit, -twist))
 		end
 		ankle.Transform = (child(child(hips, hip), knee) * ankleC0):ToObjectSpace(target * ankleC1).Rotation
@@ -973,6 +984,7 @@ local function drive(character: Model)
 		local tuck = lift * (1 - stand)
 		local ledge = Vector3.new(hangPoint.X, hangTop, hangPoint.Z)
 		local front = -hangNormal
+		local ledgeRight = front:Cross(Vector3.yAxis)
 		local standRoot = Vector3.new(climbTo.X, hangTop + 0.1 + footOffset, climbTo.Z)
 		local highestGrip = hangTop
 		for _, contact in hangContacts do highestGrip = math.max(highestGrip, contact.Position.Y) end
@@ -1017,7 +1029,10 @@ local function drive(character: Model)
 			local target = targets[side]
 			if chest and shoulder and elbow and wrist and target and release < 1 then
 				local hand = child(child(child(chest, shoulder), elbow), wrist)
-				reach(chest, shoulder, elbow, wrist, hand:Lerp(target, grip * (1 - release)), 0, true)
+				local plantedWeight = grip * (1 - release)
+				local outAndDown = ledgeRight * (sign * (0.72 - 0.33 * lift))
+					- Vector3.yAxis * (0.7 + 0.25 * lift) - front * (0.12 + 0.52 * lift)
+				reach(chest, shoulder, elbow, wrist, hand:Lerp(target, plantedWeight), 0, outAndDown, plantedWeight)
 				written[side .. "UpperArm"], written[side .. "LowerArm"], written[side .. "Hand"] =
 					shoulder.Transform, elbow.Transform, wrist.Transform
 			end
