@@ -43,39 +43,24 @@ end
 -- Sounds (free Creator Store SFX; all verified to load on 2026-12-04)
 -------------------------------------------------------------------------------
 
--- Each sound's own level; play() scales it by the player's Game Volume
-local baseVolume: { [Sound]: number } = {}
-local baseSpeed: { [Sound]: number } = {}
-
-local function makeSound(id: string, volume: number, speed: number?): Sound
-	local s = Instance.new("Sound")
-	s.SoundId = id
-	s.Volume = volume
-	s.PlaybackSpeed = speed or 1
-	s.Parent = SoundService
-	baseVolume[s] = volume
-	baseSpeed[s] = speed or 1
-	return s
+-- Ids and base volumes live in SoundLevels (tuned with the admin Sound Panel)
+local SoundLevels = require(ReplicatedStorage:WaitForChild("SoundLevels"))
+local sounds: { [string]: Sound } = {}
+for name, info in SoundLevels do
+	if info.Id and not info.Region then -- Music has its own player, footsteps live in Kinematic
+		local s = Instance.new("Sound")
+		s.Name = name
+		s.SoundId = info.Id
+		s.Parent = SoundService
+		sounds[name] = s
+	end
 end
-
-local sounds = {
-	Pickup = makeSound("rbxassetid://4612374393", 0.7),      -- bling_diamond_pickup_2
-	Deposit = makeSound("rbxassetid://4612377122", 0.8),     -- powerup_collect
-	Swing = makeSound("rbxassetid://85027090379188", 0.6),   -- Whoosh_22
-	Bonk = makeSound("rbxassetid://137499859855978", 0.9),   -- heavy punch hit
-	Impact = makeSound("rbxassetid://138533090376585", 0.5), -- Explosion Blast Impact Boom
-	Alarm = makeSound("rbxassetid://80890994815283", 0.3),   -- Warning Beeps, Daily Sounds (synthesized, free); the old synth alarm was too harsh
-	-- other free alarm candidates that load: 17761221095 (Warning Tone Beep, BunnyNabbit), 17669542615 (mixkit dry pop-up alert)
-	Chime = makeSound("rbxassetid://4612374393", 0.5, 0.75), -- the pickup bling, lower: showers and rebirths (were the alarm)
-	Purchase = makeSound("rbxassetid://134810204798705", 0.8), -- Cash Register
-	Click = makeSound("rbxassetid://88442833509532", 0.5),   -- ui-simple-button-click
-}
 
 local function play(name: string, playbackSpeed: number?)
 	local s = sounds[name]
 	if s and gameVolume * masterVolume > 0 then
-		s.Volume = baseVolume[s] * gameVolume * masterVolume
-		s.PlaybackSpeed = playbackSpeed or baseSpeed[s]
+		s.Volume = SoundLevels[name].Volume * gameVolume * masterVolume
+		s.PlaybackSpeed = playbackSpeed or SoundLevels[name].Speed or 1
 		SoundService:PlayLocalSound(s)
 	end
 end
@@ -89,7 +74,7 @@ music.Parent = SoundService
 local settingsLoaded = false
 local musicFade: Tween? = nil
 local function applyMusicVolume(fadeTime: number?)
-	local target = if settingsLoaded then Config.Audio.MusicLevel * musicVolume * masterVolume else 0
+	local target = if settingsLoaded then SoundLevels.Music.Volume * musicVolume * masterVolume else 0
 	if musicFade then
 		musicFade:Cancel()
 		musicFade = nil
@@ -102,6 +87,9 @@ local function applyMusicVolume(fadeTime: number?)
 	end
 end
 applyMusicVolume()
+player:GetAttributeChangedSignal("SoundLevelsRev"):Connect(function()
+	applyMusicVolume()
+end)
 
 local function shake(strength: number, duration: number)
 	if not shakeOn then

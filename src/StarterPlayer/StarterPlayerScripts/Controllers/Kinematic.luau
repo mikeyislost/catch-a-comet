@@ -24,6 +24,7 @@ local ANIMS = { Idle = "rbxassetid://507766666", Jump = "rbxassetid://507765000"
 
 -- our own walk, jog and sprint are posed in code (GaitClips), so any speed gets its own stride and cadence
 local gaits = require(ReplicatedStorage:WaitForChild("GaitClips"))
+local stepLevel = require(ReplicatedStorage:WaitForChild("SoundLevels")).Footstep
 -- Limit pose reach to what the rig can draw. Running cadence absorbs the rest of the speed change.
 local STRIDE_MIN, STRIDE_MAX = 0.6, 1.2
 local WALK_CADENCE_MIN, WALK_CADENCE_MAX = 0.65, 1.5
@@ -732,10 +733,10 @@ local function drive(character: Model)
 	for _, side in { "Left", "Right" } do
 		local sound = Instance.new("Sound")
 		sound.Name = "KinematicStep" .. side
-		sound.SoundId = "rbxasset://sounds/action_footsteps_plastic.mp3"
+		sound.SoundId = stepLevel.Id
 		sound.Looped = false
 		sound.PlaybackRegionsEnabled = true
-		sound.PlaybackRegion = NumberRange.new(0.035, 0.13)
+		sound.PlaybackRegion = NumberRange.new(stepLevel.Region[1], stepLevel.Region[2])
 		sound.RollOffMaxDistance = 45
 		sound.Parent = root
 		stepSounds[side] = sound
@@ -743,7 +744,7 @@ local function drive(character: Model)
 	local function footstep(side: string)
 		local master = player:GetAttribute("Set_MasterVolume")
 		local sfx = player:GetAttribute("Set_GameVolume")
-		local volume = 0.4 * (if type(master) == "number" then master else 1)
+		local volume = stepLevel.Volume * (if type(master) == "number" then master else 1)
 			* (if type(sfx) == "number" then sfx else if player:GetAttribute("Set_Sfx") == false then 0 else 1)
 		if volume <= 0 then return end
 		local sound = stepSounds[side]

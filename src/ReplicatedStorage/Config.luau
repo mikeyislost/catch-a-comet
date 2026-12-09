@@ -30,13 +30,12 @@ Config.WindowWeights = { 60, 25, 10, 4, 0.9, 0.1 }
 Config.BaseTiers = 6               -- tiers unlocked from the start (Common..Cosmic)
 Config.PityCatches = 15            -- guarantee the window's 4th tier (Epic at the start) within this many grabs
 
--- Audio (Settings menu). Volumes are 0-1 multipliers on top of each sound's own level; the
+-- Audio (Settings menu). Volumes are 0-1 multipliers on top of each sound's base volume (SoundLevels); the
 -- defaults are deliberately quiet. Music: the playlist below, played in order on a loop.
 Config.Audio = {
 	DefaultMasterVolume = 1, -- Main Volume, on top of the other two
 	DefaultGameVolume = 0.5,
 	DefaultMusicVolume = 0.3,
-	MusicLevel = 0.5, -- music's own level before the player's Music Volume
 	-- the music player's playlist, in order: { Id = "rbxassetid://...", Name = "Song", Artist = "Artist",
 	-- Icon = "rbxassetid://..." (cover image, optional) }. Empty = the player shows "No music yet".
 	Music = {
