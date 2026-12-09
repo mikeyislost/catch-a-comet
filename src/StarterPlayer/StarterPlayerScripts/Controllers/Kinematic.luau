@@ -685,12 +685,16 @@ local function drive(character: Model)
 				end
 				leg.under = under
 				local height, arriving, lift = 0, 1, 0
+				local swingPoseWeight = 0
 				if not leg.lock then
 					leg.gap, leg.gapV = spring(leg.gap, leg.gapV, Vector3.zero, 0.05, dt)
 					leg.spot = under + leg.gap
 					leg.fwd = CFrame.Angles(0, yawBetween(leg.fwd, heading) * (1 - math.exp(-dt * 18)), 0) * leg.fwd
 					if not down then
 						local t = (q - duty) / (1 - duty)
+						-- Hand the middle of a running swing back to the authored pose.
+						-- Keep the ground solver at release and before the next plant.
+						swingPoseWeight = (1 - walk) * smooth(t / 0.24) * smooth((1 - t) / 0.26)
 						local low = math.min((gait * Vector3.new(0, -size.Y, size.Z)).Y, (gait * Vector3.new(0, -size.Y, -size.Z)).Y) - floorY
 						local arc = math.max(math.sin(math.pi * t), 0) ^ (1 - 0.3 * walk) * (0.2 - 0.03 * walk)
 						-- off the ground at once (easing up skims), set down gently
@@ -751,8 +755,16 @@ local function drive(character: Model)
 				if need < 1 and not leg.bad then
 					drop = math.max(drop, need * arriving)
 				end
+				if swingPoseWeight > 0 then
+					local apart = mine * math.max(0.22 - across(gait.Position), 0)
+					cf = cf:Lerp(gait + apart, swingPoseWeight)
+					local soleDepth = math.abs(cf.RightVector.Y) * size.X
+						+ math.abs(cf.UpVector.Y) * size.Y + math.abs(cf.LookVector.Y) * size.Z
+					local clearance = under.Y + 0.04 * swingPoseWeight
+					cf += Vector3.yAxis * math.max(clearance - (cf.Y - soleDepth), 0)
+				end
 				target = cf
-				twist = math.clamp(yawBetween(heading, leg.fwd) * 0.5, -0.5, 0.5)
+				twist = math.clamp(yawBetween(heading, leg.fwd) * 0.5, -0.5, 0.5) * (1 - swingPoseWeight)
 				leg.offset, leg.turn, leg.fade = at:VectorToObjectSpace(cf.Position - gait.Position), at.Rotation:Inverse() * cf.Rotation, 1
 			else
 				leg.spot = nil
