@@ -25,19 +25,19 @@ local GAITS = {
 		sway = 0.09, list = 4, nod = 1.5, flop = 10,
 	},
 	-- Jog and sprint follow measured running (vault: Running Biomechanics Research): short contact, long flight,
-	-- the foot lands just ahead of the hips and the thighs scissor. Written at the game's own paces (19.8, 29.9).
+	-- the foot lands just ahead of the hips and the thighs scissor. After toe-off the back leg stays near straight and keeps driving back (BotW and human push-off), then folds. Written at the game's own paces (19.8, 29.9).
 	Jog = {
 		period = 0.612, stance = 0.3125, duty = 0.18, bob = 0.09, grip = 1.1, lean = 7, chest = 5, twist = 14,
-		thigh = { 33, 27.5, 20, 6.5, -10, -28, -30.5, -24.5, -15, -4, 12, 29.5, 42.5, 49.5, 47, 41 },
-		knee = { 20, 32, 41.5, 39, 30, 20, 43, 71, 93, 103, 104, 96.5, 79, 57.5, 34.5, 23 },
+		thigh = { 33, 27.5, 20, 6.5, -10, -28, -40, -38, -26, -4, 12, 29.5, 42.5, 49.5, 47, 41 },
+		knee = { 20, 32, 41.5, 39, 30, 20, 22, 34, 66, 103, 104, 96.5, 79, 57.5, 34.5, 23 },
 		toe = { 6, 0, 0, -4, -18, -48, -84, -109, -114, -108, -89, -62, -30, -1, 18, 20 },
 		arm = { -14, 34, 0.28 }, elbow = { 72, 16 }, out = 9, backOut = 4, inward = 8,
 		sway = 0.06, list = 4, nod = 2, flop = 6,
 	},
 	Sprint = {
 		period = 0.429, stance = 0.3125, duty = 0.175, bob = 0.08, grip = 1.04, lean = 9, chest = 6, twist = 11,
-		thigh = { 37, 28.5, 18.5, 4, -13.5, -33, -37, -28, -14.5, 1.5, 24.5, 49, 65, 70, 62, 51 },
-		knee = { 26, 35, 42, 39, 31, 22, 55, 93.5, 119.5, 133.5, 136.5, 127, 104, 76.5, 47, 31 },
+		thigh = { 37, 28.5, 18.5, 4, -13.5, -33, -46, -42, -24, 1.5, 24.5, 49, 65, 70, 62, 51 },
+		knee = { 26, 35, 42, 39, 31, 22, 26, 46, 90, 133.5, 136.5, 127, 104, 76.5, 47, 31 },
 		toe = { -8, -3, -3, -12, -28, -55, -101, -133, -138, -131, -108, -71, -31, 1, 21, 18 },
 		arm = { -2, 48, 0.28 }, elbow = { 80, 16 }, out = 8, backOut = 6, inward = 0,
 		sway = 0.04, list = 5, nod = 3, flop = 8,
