@@ -629,14 +629,16 @@ local function drive(character: Model)
 	end
 	-- feet: the clips give the body and the foot's tilt, this gives where each foot goes in the world
 	local legs = { Left = { fade = 0, offset = Vector3.zero }, Right = { fade = 0, offset = Vector3.zero } }
-	-- The stock Running sound loops freely. Play only its first footfall when a posed foot lands.
+	-- The built-in loop has silence before its first hit and another hit soon after.
+	-- Isolate one impact so each posed foot contact makes exactly one prompt sound.
 	local stepSounds: { [string]: Sound } = {}
-	local stepSerial = { Left = 0, Right = 0 }
 	for _, side in { "Left", "Right" } do
 		local sound = Instance.new("Sound")
 		sound.Name = "KinematicStep" .. side
 		sound.SoundId = "rbxasset://sounds/action_footsteps_plastic.mp3"
 		sound.Looped = false
+		sound.PlaybackRegionsEnabled = true
+		sound.PlaybackRegion = NumberRange.new(0.035, 0.13)
 		sound.RollOffMaxDistance = 45
 		sound.Parent = root
 		stepSounds[side] = sound
@@ -648,17 +650,10 @@ local function drive(character: Model)
 			* (if type(sfx) == "number" then sfx else if player:GetAttribute("Set_Sfx") == false then 0 else 1)
 		if volume <= 0 then return end
 		local sound = stepSounds[side]
-		stepSerial[side] += 1
-		local serial = stepSerial[side]
 		sound:Stop()
-		sound.TimePosition = 0
 		sound.Volume = volume
 		sound.PlaybackSpeed = if side == "Left" then 0.98 else 1.02
 		sound:Play()
-		-- The built-in file is a full loop. End this one-shot before its next footfall.
-		task.delay(0.16, function()
-			if stepSerial[side] == serial and sound.Parent then sound:Stop() end
-		end)
 	end
 	local pelvis = 0
 	local function get(part: string): any
