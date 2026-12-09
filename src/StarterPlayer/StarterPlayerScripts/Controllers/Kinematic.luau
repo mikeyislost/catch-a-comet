@@ -194,7 +194,8 @@ local function drive(character: Model)
 	local hanging, climbT, grabCool = false, nil, 0
 	local grabAge = 0
 	local jumpPoseAge: number? = nil
-	local jumpLead = "Left"
+	local jumpLead, jumpRun = "Left", 0
+	local launchPush = Vector3.zero
 	local hangNormal, hangTop, hangPoint = Vector3.zero, 0, Vector3.zero
 	local hangContacts: { [string]: RaycastResult } = {}
 	local function findLedgeContacts(wall: RaycastResult, top: RaycastResult, inward: Vector3)
@@ -314,6 +315,16 @@ local function drive(character: Model)
 			want = (lockDir * f * (f >= 0 and 1 or kin.BackSpeed) + right * r * kin.StrafeSpeed) * pace
 		end
 		local hv = Vector3.new(vel.X, 0, vel.Z)
+		if grounded then
+			launchPush = Vector3.zero
+		elseif jumpPoseAge and not knocked and not hopKind then
+			launchPush *= math.exp(-dt * 3.6)
+			if dir.Magnitude < 0.05 then
+				want = hv -- no braking force in the air when the input is released
+			elseif launchPush.Magnitude > 0.01 then
+				want += launchPush * math.max(dir:Dot(launchPush.Unit), 0)
+			end
+		end
 		local time
 		if grounded and not knocked then
 			if want.Magnitude > 0.1 then
@@ -363,8 +374,15 @@ local function drive(character: Model)
 				vel = d * (kind == "B" and kin.FlipSpeed or kin.HopSpeed) + Vector3.new(0, up, 0)
 				hopKind, hopT = kind, 0
 			else
-				vel = Vector3.new(vel.X, cfg.JumpVelocity, vel.Z)
-				jumpPoseAge, jumpLead = 0, if phase < 0.5 then "Left" else "Right"
+				local takeoffSpeed = hv.Magnitude
+				jumpRun = math.clamp((takeoffSpeed - walkPace) / math.max(jogPace - walkPace, 1), 0, 1)
+				launchPush = Vector3.zero
+				if not carry and moveGait ~= "Walk" and takeoffSpeed > walkPace + 2
+					and dir:Dot(hv.Unit) > 0.5 then
+					launchPush = hv.Unit * math.min(takeoffSpeed * 0.15, 4) * jumpRun
+				end
+				vel = hv + launchPush + Vector3.yAxis * cfg.JumpVelocity
+				jumpPoseAge, jumpLead = 0, if phase < 0.5 then "Right" else "Left"
 			end
 			grounded, coyote, buffer, cut = false, 0, 0, false
 		end
@@ -855,8 +873,9 @@ local function drive(character: Model)
 			jumpPoseWeight = smooth(jumpPoseAge / 0.075)
 		end
 
-		local open = smooth((0.10 - jumpVerticalSpeed / cfg.JumpVelocity) / 0.78)
-		local gather = smooth(jumpPoseAge / 0.17) * (1 - open)
+		local extend = 1 - smooth(jumpPoseAge / 0.115)
+		local open = smooth((0.05 - jumpVerticalSpeed / cfg.JumpVelocity) / 0.78)
+		local gather = smooth((jumpPoseAge - 0.045) / 0.16) * (1 - open)
 		local function set(part: string, pose: CFrame)
 			local j = get(part)
 			if j then
@@ -865,23 +884,66 @@ local function drive(character: Model)
 				written[part] = j.Transform
 			end
 		end
-		set("LowerTorso", rotation(-4 - 5 * gather + 5 * open))
-		set("UpperTorso", rotation(-3 * gather + 4 * open, if jumpLead == "Left" then 4 else -4))
-		set("Head", rotation(3 + 3 * gather - 5 * open))
+		set("LowerTorso", rotation(-2 - jumpRun * (8 * extend + 4 * gather) + 2 * open))
+		local turn = (if jumpLead == "Left" then 1 else -1) * jumpRun * (3 + 4 * extend) * (1 - open)
+		set("UpperTorso", rotation(-3 * extend + 3 * open, turn))
+		set("Head", rotation(2 + 4 * extend * jumpRun - 2 * open, -turn * 0.35))
 		for _, side in { "Left", "Right" } do
 			local lead = side == jumpLead
 			local sign = if side == "Left" then -1 else 1
-			local thigh = if lead then 22 + 26 * gather - 14 * open else -15 + 27 * gather + 20 * open
-			local knee = if lead then 26 + 34 * gather - 12 * open else 33 + 35 * gather - 17 * open
-			set(side .. "UpperLeg", rotation(thigh, 0, sign * 4))
+			local thigh = 3 + 22 * gather + 10 * open
+			local knee = 7 + 35 * gather + 18 * open
+			local split = if lead then 27 * extend + 19 * gather else -29 * extend - 22 * gather
+			thigh += split * jumpRun
+			knee += (if lead then 13 * extend + 12 * gather else 5 * extend + 18 * gather) * jumpRun
+			set(side .. "UpperLeg", rotation(thigh, 0, sign * (3 + 4 * open)))
 			set(side .. "LowerLeg", rotation(-knee))
-			set(side .. "Foot", rotation(8 + knee * 0.27 - thigh * 0.32 - 8 * open))
-			local arm = if lead then 26 - 34 * gather - 13 * open else 48 + 24 * gather - 35 * open
-			set(side .. "UpperArm", rotation(arm, 0, sign * (10 + 25 * open)))
-			set(side .. "LowerArm", rotation(30 + 21 * gather - 9 * open))
+			set(side .. "Foot", rotation(-9 * extend + (knee * 0.35 - thigh * 0.42) * (1 - extend)))
+			local swing = if lead then -32 * extend - 18 * gather else 30 * extend + 15 * gather
+			local arm = 25 * extend + 12 * gather + 9 * open + swing * jumpRun
+			set(side .. "UpperArm", rotation(arm, 0, sign * (12 + 18 * open)))
+			set(side .. "LowerArm", rotation(29 + 18 * extend * jumpRun + 17 * gather - 10 * open))
 			set(side .. "Hand", rotation(-5, 0, sign * 4))
 		end
 		return true
+	end
+	local function ledgeGripTarget(side: string, front: Vector3): CFrame?
+		local contact = hangContacts[side]
+		local hand = character:FindFirstChild(side .. "Hand")
+		if not contact or not hand or not hand:IsA("BasePart") then
+			return nil
+		end
+		local normal = contact.Normal
+		local tangent = (front - normal * front:Dot(normal)).Unit
+		-- In the neutral R15 rig the palms face inward and the fingers point along -Y.
+		local palmSign = if side == "Left" then 1 else -1
+		local handRight, handUp = -normal * palmSign, -tangent
+		local gripRotation = CFrame.fromMatrix(Vector3.zero, handRight, handUp, handRight:Cross(handUp))
+		local pad = Vector3.new(hand.Size.X * palmSign * 0.44, -hand.Size.Y * 0.24, hand.Size.Z * 0.12)
+		return gripRotation + (contact.Position + normal * 0.015 - gripRotation:VectorToWorldSpace(pad))
+	end
+	local function lowestHang(at: CFrame, origin: Vector3, targets: { [string]: CFrame }, roll: number): Vector3
+		local hips, waist = get("LowerTorso"), get("UpperTorso")
+		if not hips or not waist then return origin end
+		local hipC0, hipC1 = frames(hips)
+		local waistC0, waistC1 = frames(waist)
+		local chest = (at.Rotation + origin) * hipC0 * rotation(-4, 0, roll) * hipC1:Inverse()
+			* waistC0 * rotation(2) * waistC1:Inverse()
+		local drop = 0.62
+		local hasGrip = false
+		for side, target in targets do
+			local shoulder, elbow, wrist = get(side .. "UpperArm"), get(side .. "LowerArm"), get(side .. "Hand")
+			if shoulder and elbow and wrist then
+				local shoulderC0 = frames(shoulder)
+				local _, wristC1 = frames(wrist)
+				local gap = (target * wristC1).Position - (chest * shoulderC0).Position
+				local length = longest(shoulder, elbow, wrist, -5) * 0.985
+				local vertical = math.sqrt(math.max(length * length - flat(gap).Magnitude ^ 2, 0))
+				drop = math.min(drop, vertical - gap.Y)
+				hasGrip = true
+			end
+		end
+		return origin - Vector3.yAxis * (if hasGrip then math.clamp(drop, -0.3, 0.62) else 0)
 	end
 	local hangingDrawY, hangingOffsetY = 0, 0
 	local function poseLedge(dt: number, at: CFrame, jumpApplied: boolean)
@@ -915,7 +977,11 @@ local function drive(character: Model)
 		local highestGrip = hangTop
 		for _, contact in hangContacts do highestGrip = math.max(highestGrip, contact.Position.Y) end
 		local rise = (highestGrip - hangTop) * 0.7
-		local hangRoot = ledge + hangNormal * (w / 2 + skin - 0.10) - Vector3.yAxis * (1.48 - rise)
+		local targets = { Left = ledgeGripTarget("Left", front), Right = ledgeGripTarget("Right", front) }
+		local baseHang = ledge + hangNormal * (w / 2 + skin - 0.10) - Vector3.yAxis * (1.48 - rise)
+		local spread = targets.Right and targets.Left and targets.Right.Position - targets.Left.Position
+		local bank = if spread then math.clamp(math.deg(math.atan2(spread.Y, math.max(flat(spread).Magnitude, 0.1))), -11, 11) else 0
+		local hangRoot = lowestHang(at, baseHang, targets, bank)
 		local visual = hangRoot
 		if climbT then
 			local horizontal = hangRoot:Lerp(standRoot, over)
@@ -932,7 +998,7 @@ local function drive(character: Model)
 				written[part] = j.Transform
 			end
 		end
-		set("LowerTorso", CFrame.new(at:VectorToObjectSpace(visual - at.Position)) * rotation(-4 - 30 * tuck))
+		set("LowerTorso", CFrame.new(at:VectorToObjectSpace(visual - at.Position)) * rotation(-4 - 30 * tuck, 0, bank * (1 - stand)))
 		set("UpperTorso", rotation(2 - 18 * tuck, 5 * tuck))
 		set("Head", rotation(-10 * (1 - lift) + 24 * tuck))
 		local hips, waist = get("LowerTorso"), get("UpperTorso")
@@ -948,19 +1014,9 @@ local function drive(character: Model)
 			set(side .. "LowerArm", rotation((28 + 45 * tuck) * (1 - stand)))
 			set(side .. "Hand", CFrame.identity)
 			local shoulder, elbow, wrist = get(side .. "UpperArm"), get(side .. "LowerArm"), get(side .. "Hand")
-			local contact = hangContacts[side]
-			local handPart = character:FindFirstChild(side .. "Hand")
-			if chest and shoulder and elbow and wrist and contact and handPart and handPart:IsA("BasePart") and release < 1 then
+			local target = targets[side]
+			if chest and shoulder and elbow and wrist and target and release < 1 then
 				local hand = child(child(child(chest, shoulder), elbow), wrist)
-				local normal = contact.Normal
-				local tangent = (front - normal * front:Dot(normal)).Unit
-				-- In the neutral R15 rig the palms face inward and the fingers point along -Y.
-				-- Roll each wrist in its own direction so the palms press into the ledge.
-				local palmSign = -sign
-				local handRight, handUp = -normal * palmSign, -tangent
-				local gripRotation = CFrame.fromMatrix(Vector3.zero, handRight, handUp, handRight:Cross(handUp))
-				local pad = Vector3.new(handPart.Size.X * palmSign * 0.44, -handPart.Size.Y * 0.24, handPart.Size.Z * 0.12)
-				local target = gripRotation + (contact.Position + normal * 0.015 - gripRotation:VectorToWorldSpace(pad))
 				reach(chest, shoulder, elbow, wrist, hand:Lerp(target, grip * (1 - release)), 0, true)
 				written[side .. "UpperArm"], written[side .. "LowerArm"], written[side .. "Hand"] =
 					shoulder.Transform, elbow.Transform, wrist.Transform
