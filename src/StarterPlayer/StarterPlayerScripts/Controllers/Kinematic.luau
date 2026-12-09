@@ -173,6 +173,18 @@ local function drive(character: Model)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.RespectCanCollide = true
+	-- Blockcast and Raycast never see a part the shape starts inside, so a body that sinks even a
+	-- little into a wall stops colliding with it. A probe checks the body's core every step.
+	local overlap = OverlapParams.new()
+	overlap.FilterType = Enum.RaycastFilterType.Exclude
+	overlap.RespectCanCollide = true
+	overlap.MaxParts = 1
+	local probe = Instance.new("Part")
+	probe.Name = "KinematicProbe"
+	probe.Anchored, probe.CanCollide, probe.CanTouch, probe.CanQuery = true, false, false, false
+	probe.Transparency, probe.CastShadow = 1, false
+	probe.Size = Vector3.new(w * 0.7, h - step - 0.4, w * 0.7)
+	probe.Parent = workspace.CurrentCamera
 	local function refreshFilter()
 		local list = {}
 		for _, p in Players:GetPlayers() do
@@ -181,6 +193,8 @@ local function drive(character: Model)
 			end
 		end
 		params.FilterDescendantsInstances = list
+		table.insert(list, probe)
+		overlap.FilterDescendantsInstances = list
 	end
 	refreshFilter()
 
@@ -228,22 +242,36 @@ local function drive(character: Model)
 	local function cast(origin: Vector3, size: Vector3, dir: Vector3)
 		return workspace:Blockcast(CFrame.new(origin), size, dir, params)
 	end
+	-- Casts are narrower than the body and sideways hits stop that much short: a cast box that touches
+	-- a part when it starts ignores it, so it needs room. Every cast must use this same width.
+	local pad = 0.1
+	local cw = w - pad * 2
 
-	-- horizontal collide and slide with the body box lifted by the step height
-	local function slide(from: Vector3, delta: Vector3): Vector3
+	-- true when the middle of the body (above step height) is inside something solid
+	local function inside(at: Vector3): boolean
+		probe.CFrame = CFrame.new(at + Vector3.new(0, step + (h - step) / 2, 0))
+		return #workspace:GetPartsInPart(probe, overlap) > 0
+	end
+	local lastSafe: Vector3? = nil
+	local stuckSteps = 0
+
+	-- horizontal collide and slide with the body box lifted by lift (the step height on the ground;
+	-- nothing in the air, or a jump drifts the feet into a block and then falls into it)
+	local function slide(from: Vector3, delta: Vector3, lift: number): Vector3
 		local pos, remaining = from, delta
 		for _ = 1, 3 do
 			local len = remaining.Magnitude
 			if len < 1e-4 then
 				break
 			end
-			local hit = cast(pos + Vector3.new(0, step + (h - step) / 2, 0), Vector3.new(w, h - step, w), remaining)
+			local hit = cast(pos + Vector3.new(0, lift + (h - lift) / 2, 0), Vector3.new(cw, h - lift, cw), remaining)
 			if not hit then
 				pos += remaining
 				break
 			end
 			local dir = remaining / len
-			local move = math.max(hit.Distance - skin, 0)
+			-- gap measured from the surface: a glancing hit would otherwise leave none at all
+			local move = math.max(hit.Distance - pad / math.max(-dir:Dot(hit.Normal), 0.2), 0)
 			pos += dir * move
 			local n = Vector3.new(hit.Normal.X, 0, hit.Normal.Z)
 			if n.Magnitude < 1e-3 then
@@ -256,7 +284,7 @@ local function drive(character: Model)
 		return pos
 	end
 
-	local flat = Vector3.new(w - 0.2, 0.2, w - 0.2)
+	local flat = Vector3.new(cw, 0.2, cw)
 	local function simulate(dt: number)
 		local carry = player:GetAttribute("Carrying") == true
 		local knocked = os.clock() < knockedUntil
@@ -272,6 +300,11 @@ local function drive(character: Model)
 			vel = Vector3.zero
 			if a >= 1 then
 				climbT, grounded, coyote = nil, true, kin.Coyote
+				-- a tilted top can stand higher than where the grab measured it
+				local hit = cast(feet + Vector3.new(0, step + 0.1, 0), flat, Vector3.new(0, -(step + kin.SnapDown), 0))
+				if hit then
+					feet = Vector3.new(feet.X, feet.Y + step - hit.Distance + skin, feet.Z)
+				end
 			end
 			return
 		end
@@ -405,15 +438,18 @@ local function drive(character: Model)
 				if n.Magnitude > 0.5 then
 					n = n.Unit
 					local wp = wall.Position
-					local probe = workspace:Raycast(Vector3.new(wp.X, feet.Y + kin.LedgeMax + 2, wp.Z) - n * 0.4, Vector3.new(0, -(kin.LedgeMax + 3), 0), params)
-					if probe and probe.Normal.Y > 0.7 then
-						local rel = probe.Position.Y - feet.Y
-						if rel >= kin.LedgeMin and rel <= kin.LedgeMax then
-							hanging, hangNormal, hangTop, hangPoint = true, n, probe.Position.Y, wp
+					local top = workspace:Raycast(Vector3.new(wp.X, feet.Y + kin.LedgeMax + 2, wp.Z) - n * 0.4, Vector3.new(0, -(kin.LedgeMax + 3), 0), params)
+					if top and top.Normal.Y > 0.7 then
+						local rel = top.Position.Y - feet.Y
+						local hx = wp + n * (w / 2 + 0.02)
+						local hangAt = Vector3.new(hx.X, top.Position.Y - kin.HangDrop, hx.Z)
+						local overAt = Vector3.new(wp.X, top.Position.Y + 0.1, wp.Z) + (-n) * (w / 2 + kin.LedgeOver)
+						-- only grab where the hang and the pull-up spot are both clear
+						if rel >= kin.LedgeMin and rel <= kin.LedgeMax and not inside(hangAt) and not inside(overAt) then
+							hanging, hangNormal, hangTop, hangPoint = true, n, top.Position.Y, wp
 							face, grabAge = -n, 0
-							findLedgeContacts(wall, probe, face)
-							local hx = wp + n * (w / 2 + 0.02)
-							feet = Vector3.new(hx.X, probe.Position.Y - kin.HangDrop, hx.Z)
+							findLedgeContacts(wall, top, face)
+							feet = hangAt
 							vel = Vector3.zero
 							grounded, cut = false, false
 						end
@@ -421,13 +457,22 @@ local function drive(character: Model)
 				end
 			end
 		end
-		feet = slide(feet, Vector3.new(vel.X, 0, vel.Z) * dt)
+		if hanging then
+			return
+		end
+		local from, delta = feet, Vector3.new(vel.X, 0, vel.Z) * dt
+		feet = slide(from, delta, if grounded then step else 0)
 
 		-- vertical
 		local landed, fall = false, -vel.Y
 		if grounded and vel.Y <= 0 then
 			-- walk up steps and stay glued to the ground in one cast down from step height
 			local hit = cast(feet + Vector3.new(0, step + 0.1, 0), flat, Vector3.new(0, -(step + kin.SnapDown), 0))
+			if hit and hit.Normal.Y < kin.MinGroundY and hit.Distance < step - 0.05 then
+				-- too steep to step onto: it is a wall, so collide with the whole body
+				feet = slide(from, delta, 0)
+				hit = cast(feet + Vector3.new(0, step + 0.1, 0), flat, Vector3.new(0, -(step + kin.SnapDown), 0))
+			end
 			if hit and hit.Normal.Y >= kin.MinGroundY then
 				feet = Vector3.new(feet.X, feet.Y + step - hit.Distance + skin, feet.Z)
 				vel = Vector3.new(vel.X, 0, vel.Z)
@@ -438,7 +483,7 @@ local function drive(character: Model)
 			if dy < 0 then
 				local hit = cast(feet + Vector3.new(0, 0.1, 0), flat, Vector3.new(0, dy, 0))
 				if hit then
-					feet -= Vector3.new(0, math.max(hit.Distance - skin, 0), 0)
+					feet -= Vector3.new(0, math.max(hit.Distance - skin / math.max(math.abs(hit.Normal.Y), 0.2), 0), 0)
 					if hit.Normal.Y >= kin.MinGroundY then
 						landed = true
 					end
@@ -449,7 +494,7 @@ local function drive(character: Model)
 			elseif dy > 0 then
 				local hit = cast(feet + Vector3.new(0, h - 0.1, 0), flat, Vector3.new(0, dy, 0))
 				if hit then
-					feet += Vector3.new(0, math.max(hit.Distance - skin, 0), 0)
+					feet += Vector3.new(0, math.max(hit.Distance - skin / math.max(math.abs(hit.Normal.Y), 0.2), 0), 0)
 					vel = Vector3.new(vel.X, 0, vel.Z)
 				else
 					feet += Vector3.new(0, dy, 0)
@@ -486,6 +531,18 @@ local function drive(character: Model)
 			acc -= STEP_DT
 			prevFeet, prevFace = feet, face
 			simulate(STEP_DT)
+			if not hanging and not climbT then
+				if not inside(feet) then
+					lastSafe, stuckSteps = feet, 0
+				elseif lastSafe and not inside(lastSafe) then
+					-- sank into something: go back to the last clear spot instead of passing through
+					stuckSteps += 1
+					feet, vel, grounded = lastSafe, Vector3.zero, false
+					if stuckSteps > 30 then
+						coyote = kin.Coyote -- wedged in mid-air: allow a jump out
+					end
+				end
+			end
 			steps += 1
 		end
 		if steps > 0 then
@@ -1135,6 +1192,7 @@ local function drive(character: Model)
 		end
 	end)
 	character.Destroying:Once(function()
+		probe:Destroy()
 		beat:Disconnect()
 		hold:Disconnect()
 		pressed:Disconnect()
