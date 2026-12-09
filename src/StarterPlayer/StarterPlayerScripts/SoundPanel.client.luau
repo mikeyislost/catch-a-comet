@@ -54,7 +54,7 @@ local toggle = make("TextButton", gui, { Name = "SoundToggle", Text = "SOUNDS", 
 	Position = UDim2.fromOffset(76, 252), BackgroundColor3 = ACCENT, TextColor3 = DARK })
 local panel = make("Frame", gui, { Name = "Panel", Size = UDim2.new(0, 440, 0.72, 0),
 	Position = UDim2.new(1, -450, 0.07, 0), BackgroundColor3 = DARK, Visible = false, Active = true })
-make("TextLabel", panel, { Text = "SOUND LEVELS  (F7)  base volume 0 to 1", Size = UDim2.new(1, -20, 0, 30),
+make("TextLabel", panel, { Text = "SOUND LEVELS  (F7)  base volume", Size = UDim2.new(1, -20, 0, 30),
 	Position = UDim2.fromOffset(10, 2), BackgroundTransparency = 1, TextColor3 = ACCENT, TextXAlignment = Enum.TextXAlignment.Left })
 local list = make("ScrollingFrame", panel, { Size = UDim2.new(1, -12, 1, -74), Position = UDim2.fromOffset(6, 34),
 	BackgroundTransparency = 1, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 6 })
@@ -98,18 +98,19 @@ for order, name in names do
 	local reset = make("TextButton", row, { Name = "Reset", Text = "Reset", Size = UDim2.fromOffset(56, 22),
 		Position = UDim2.new(1, -62, 0, 24), BackgroundColor3 = DARK })
 
+	local max = math.max(1, defaults[name]) -- a saved level may be above 1 (Click)
 	local function paint()
-		fill.Size = UDim2.fromScale(info.Volume, 1)
+		fill.Size = UDim2.fromScale(info.Volume / max, 1)
 		box.Text = ("%.2f"):format(info.Volume)
 	end
 	local function set(v: number)
-		info.Volume = math.round(math.clamp(v, 0, 1) * 100) / 100
+		info.Volume = math.round(math.clamp(v, 0, max) * 100) / 100
 		paint()
 		-- GameClient re-applies the music level when this changes
 		player:SetAttribute("SoundLevelsRev", (player:GetAttribute("SoundLevelsRev") or 0) + 1)
 	end
 	local function drag(x: number)
-		set((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X)
+		set((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X * max)
 	end
 	paint()
 	playButton.Activated:Connect(function()
