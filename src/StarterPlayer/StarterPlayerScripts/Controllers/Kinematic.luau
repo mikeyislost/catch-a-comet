@@ -24,8 +24,9 @@ local ANIMS = { Idle = "rbxassetid://507766666", Jump = "rbxassetid://507765000"
 
 -- our own walk, jog and sprint are posed in code (GaitClips), so any speed gets its own stride and cadence
 local gaits = require(ReplicatedStorage:WaitForChild("GaitClips"))
--- a speed change is split between stride length and cadence; past these limits the feet slide
-local STRIDE_MIN, STRIDE_MAX, CADENCE_MIN, CADENCE_MAX = 0.6, 1.2, 0.65, 1.5
+-- Limit pose reach to what the rig can draw. Running cadence absorbs the rest of the speed change.
+local STRIDE_MIN, STRIDE_MAX = 0.6, 1.2
+local WALK_CADENCE_MIN, WALK_CADENCE_MAX = 0.65, 1.5
 local GAIT_JOINTS = { LowerTorso = "Root", UpperTorso = "Waist", Head = "Neck" }
 for _, side in { "Left", "Right" } do
 	GAIT_JOINTS[side .. "UpperLeg"], GAIT_JOINTS[side .. "LowerLeg"], GAIT_JOINTS[side .. "Foot"] = side .. "Hip", side .. "Knee", side .. "Ankle"
@@ -126,9 +127,11 @@ local function drive(character: Model)
 	local blend = { Walk = 0, Jog = 0, Sprint = 0, Back = 0, StrafeL = 0, StrafeR = 0 }
 	local stride = { Walk = 1, Jog = 1, Sprint = 1 }
 	local phase = 0
+	local runningCadence = 1
 	local function setBlend(target: { [string]: number }?, hs: number, dt: number)
 		local k = 1 - math.exp(-dt * 14)
 		local rate, total = 0, 0
+		local runCadence, runWeight = 0, 0
 		for name, w in blend do
 			w += ((target and target[name] or 0) - w) * k
 			blend[name] = w
@@ -137,7 +140,14 @@ local function drive(character: Model)
 				if w > 0.02 then
 					local s = math.clamp(math.sqrt(hs / gaits.Speed(name, 1)), STRIDE_MIN, STRIDE_MAX)
 					stride[name] = s
-					rate += w * math.clamp(hs / gaits.Speed(name, s), CADENCE_MIN, CADENCE_MAX) / gaits.Gaits[name].period
+					local cadence = hs / gaits.Speed(name, s)
+					if name == "Walk" then
+						cadence = math.clamp(cadence, WALK_CADENCE_MIN, WALK_CADENCE_MAX)
+					else
+						runCadence += w * cadence
+						runWeight += w
+					end
+					rate += w * cadence / gaits.Gaits[name].period
 					total += w
 				end
 			elseif track then
@@ -152,6 +162,7 @@ local function drive(character: Model)
 				end
 			end
 		end
+		runningCadence = if runWeight > 0 then runCadence / runWeight else 1
 		if total > 0 then
 			phase = (phase + dt * rate / total) % 1
 		else
@@ -687,7 +698,9 @@ local function drive(character: Model)
 				local height, arriving, lift = 0, 1, 0
 				local swingPoseWeight = 0
 				if not leg.lock then
-					leg.gap, leg.gapV = spring(leg.gap, leg.gapV, Vector3.zero, 0.05, dt)
+					-- Recover from a plant over a consistent share of a running step.
+					local recoveryRate = walk + (1 - walk) * math.clamp(runningCadence, 0.65, 1.8)
+					leg.gap, leg.gapV = spring(leg.gap, leg.gapV, Vector3.zero, 0.05 / recoveryRate, dt)
 					leg.spot = under + leg.gap
 					leg.fwd = CFrame.Angles(0, yawBetween(leg.fwd, heading) * (1 - math.exp(-dt * 18)), 0) * leg.fwd
 					if not down then
