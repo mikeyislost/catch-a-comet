@@ -84,8 +84,22 @@ end
 local music = Instance.new("Sound")
 music.Name = "Music"
 music.Parent = SoundService
-local function applyMusicVolume()
-	music.Volume = Config.Audio.MusicLevel * musicVolume * masterVolume
+-- Music stays silent until the saved settings load, then fades in to the saved level
+-- (mikey: muted music played full blast for a second on every join)
+local settingsLoaded = false
+local musicFade: Tween? = nil
+local function applyMusicVolume(fadeTime: number?)
+	local target = if settingsLoaded then Config.Audio.MusicLevel * musicVolume * masterVolume else 0
+	if musicFade then
+		musicFade:Cancel()
+		musicFade = nil
+	end
+	if fadeTime and fadeTime > 0 then
+		musicFade = TweenService:Create(music, TweenInfo.new(fadeTime), { Volume = target })
+		musicFade:Play()
+	else
+		music.Volume = target
+	end
 end
 applyMusicVolume()
 
@@ -1221,8 +1235,10 @@ end)
 
 -- Apply the saved settings once the server has loaded them (else the device default)
 task.spawn(function()
-	while (player:GetAttribute("PlotIndex") or 0) == 0 do
-		task.wait(0.5)
+	-- give up after 20 s so music still starts (at default volume) if the save never loads
+	local waited = 0
+	while (player:GetAttribute("PlotIndex") or 0) == 0 and waited < 20 do
+		waited += task.wait(0.5)
 	end
 	local savedDetail = player:GetAttribute("Set_HighDetail")
 	if savedDetail == nil then
@@ -1246,7 +1262,8 @@ task.spawn(function()
 		musicVolume = savedMusic
 	end
 	shakeOn = player:GetAttribute("Set_Shake") ~= false
-	applyMusicVolume()
+	settingsLoaded = true
+	applyMusicVolume(1.5)
 	paintShake()
 	paintHighDetail()
 	paintMasterVolume()
