@@ -629,6 +629,37 @@ local function drive(character: Model)
 	end
 	-- feet: the clips give the body and the foot's tilt, this gives where each foot goes in the world
 	local legs = { Left = { fade = 0, offset = Vector3.zero }, Right = { fade = 0, offset = Vector3.zero } }
+	-- The stock Running sound loops freely. Play only its first footfall when a posed foot lands.
+	local stepSounds: { [string]: Sound } = {}
+	local stepSerial = { Left = 0, Right = 0 }
+	for _, side in { "Left", "Right" } do
+		local sound = Instance.new("Sound")
+		sound.Name = "KinematicStep" .. side
+		sound.SoundId = "rbxasset://sounds/action_footsteps_plastic.mp3"
+		sound.Looped = false
+		sound.RollOffMaxDistance = 45
+		sound.Parent = root
+		stepSounds[side] = sound
+	end
+	local function footstep(side: string)
+		local master = player:GetAttribute("Set_MasterVolume")
+		local sfx = player:GetAttribute("Set_GameVolume")
+		local volume = 0.4 * (if type(master) == "number" then master else 1)
+			* (if type(sfx) == "number" then sfx else if player:GetAttribute("Set_Sfx") == false then 0 else 1)
+		if volume <= 0 then return end
+		local sound = stepSounds[side]
+		stepSerial[side] += 1
+		local serial = stepSerial[side]
+		sound:Stop()
+		sound.TimePosition = 0
+		sound.Volume = volume
+		sound.PlaybackSpeed = if side == "Left" then 0.98 else 1.02
+		sound:Play()
+		-- The built-in file is a full loop. End this one-shot before its next footfall.
+		task.delay(0.16, function()
+			if stepSerial[side] == serial and sound.Parent then sound:Stop() end
+		end)
+	end
 	local pelvis = 0
 	local function get(part: string): any
 		local j = joints[part] or joint(part, GAIT_JOINTS[part])
@@ -744,6 +775,10 @@ local function drive(character: Model)
 				local walk = math.clamp((duty - 0.28) / 0.2, 0, 1) -- 1 walking, 0 jogging and sprinting
 				-- a walking foot sets down a touch early (skimming reads as slip); a running one only a frame early
 				local down = q < duty or q > 1 - math.max(0.05 * walk, 0.02)
+				if down and leg.wasDown == false and hit and flat(vel).Magnitude > 1 then
+					footstep(side)
+				end
+				leg.wasDown = down
 				if not leg.spot then
 					leg.spot, leg.fwd, leg.raise, leg.lift = under, heading, 0, 0
 					leg.gap = if leg.fade > 0 then flat(at:VectorToWorldSpace(leg.offset)) * smooth(leg.fade) else Vector3.zero
@@ -843,6 +878,7 @@ local function drive(character: Model)
 				leg.offset, leg.turn, leg.fade = at:VectorToObjectSpace(cf.Position - gait.Position), at.Rotation:Inverse() * cf.Rotation, 1
 			else
 				leg.spot = nil
+				leg.wasDown = nil
 				if leg.fade > 0 then
 					leg.fade = math.max(leg.fade - dt / 0.2, 0) -- ease back into the pose
 					local k = smooth(leg.fade)
