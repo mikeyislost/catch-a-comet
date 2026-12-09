@@ -252,8 +252,25 @@ local function drive(character: Model)
 		probe.CFrame = CFrame.new(at + Vector3.new(0, step + (h - step) / 2, 0))
 		return #workspace:GetPartsInPart(probe, overlap) > 0
 	end
+	-- the flat direction that leads off whatever the body overlaps at bad
+	local function awayFrom(bad: Vector3, from: Vector3): Vector3?
+		inside(bad)
+		local part = workspace:GetPartsInPart(probe, overlap)[1]
+		if not part then
+			return nil
+		end
+		local mid = from + Vector3.new(0, step + (h - step) / 2, 0)
+		local at, half = part.CFrame:PointToObjectSpace(mid), part.Size / 2
+		local near = part.CFrame:PointToWorldSpace(at:Max(-half):Min(half))
+		local out = (mid - near) * Vector3.new(1, 0, 1)
+		if out.Magnitude < 0.05 then
+			out = (mid - part.Position) * Vector3.new(1, 0, 1)
+		end
+		return if out.Magnitude > 0.01 then out.Unit else nil
+	end
 	local lastSafe: Vector3? = nil
 	local stuckSteps = 0
+	local wedge = 0 -- steps spent unable to slide off a steep face
 
 	-- horizontal collide and slide with the body box lifted by lift (the step height on the ground;
 	-- nothing in the air, or a jump drifts the feet into a block and then falls into it)
@@ -476,20 +493,36 @@ local function drive(character: Model)
 			if hit and hit.Normal.Y >= kin.MinGroundY then
 				feet = Vector3.new(feet.X, feet.Y + step - hit.Distance + skin, feet.Z)
 				vel = Vector3.new(vel.X, 0, vel.Z)
-				landed = true
+				landed, wedge = true, 0
+			elseif wedge > 6 and (feet - from).Magnitude < 0.05 then
+				landed = true -- still wedged and not walking out
 			end
 		else
 			local dy = vel.Y * dt
 			if dy < 0 then
 				local hit = cast(feet + Vector3.new(0, 0.1, 0), flat, Vector3.new(0, dy, 0))
 				if hit then
-					feet -= Vector3.new(0, math.max(hit.Distance - skin / math.max(math.abs(hit.Normal.Y), 0.2), 0), 0)
-					if hit.Normal.Y >= kin.MinGroundY then
-						landed = true
+					local drop = math.max(hit.Distance - skin / math.max(math.abs(hit.Normal.Y), 0.2), 0)
+					feet -= Vector3.new(0, drop, 0)
+					local n = Vector3.new(hit.Normal.X, 0, hit.Normal.Z)
+					if hit.Normal.Y >= kin.MinGroundY or n.Magnitude < 0.05 then
+						landed, wedge = hit.Normal.Y >= kin.MinGroundY, 0
+						vel = Vector3.new(vel.X, 0, vel.Z)
+					else
+						-- too steep to stand on: slide down and away, keeping the fall speed
+						local rest, top = -dy - drop, feet.Y
+						feet = slide(feet, n.Unit * (rest * math.max(hit.Normal.Y, 0) / n.Magnitude + 0.05), 0)
+						local under = cast(feet + Vector3.new(0, 0.1, 0), flat, Vector3.new(0, -rest, 0))
+						feet -= Vector3.new(0, under and math.max(under.Distance - skin / math.max(math.abs(under.Normal.Y), 0.2), 0) or rest, 0)
+						-- wedged between steep faces: nowhere left to fall, so let the player stand and jump out
+						wedge = if drop + top - feet.Y < 0.02 then wedge + 1 else 0
+						if wedge > 6 then
+							landed, vel = true, Vector3.new(vel.X, 0, vel.Z)
+						end
 					end
-					vel = Vector3.new(vel.X, 0, vel.Z)
 				else
 					feet += Vector3.new(0, dy, 0)
+					wedge = 0
 				end
 			elseif dy > 0 then
 				local hit = cast(feet + Vector3.new(0, h - 0.1, 0), flat, Vector3.new(0, dy, 0))
@@ -537,7 +570,14 @@ local function drive(character: Model)
 				elseif lastSafe and not inside(lastSafe) then
 					-- sank into something: go back to the last clear spot instead of passing through
 					stuckSteps += 1
+					local bad = feet
 					feet, vel, grounded = lastSafe, Vector3.zero, false
+					-- held in the air against something: ease sideways off it until the fall is clear
+					local out = stuckSteps > 3 and awayFrom(bad, feet)
+					if out and not inside(feet + out * 0.15) then
+						feet += out * 0.15
+						lastSafe = feet
+					end
 					if stuckSteps > 30 then
 						coyote = kin.Coyote -- wedged in mid-air: allow a jump out
 					end
