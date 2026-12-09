@@ -44,26 +44,6 @@ local GAITS = {
 	},
 }
 GaitClips.Gaits = GAITS -- the pose review tool tries values live
-
--- shortcut: experiment (2026-12-09), mikey asked to see the reference clips as they are. Jog and sprint play one baked
--- cycle of the NPCMotion Sprint clip instead of our own poses; set REF_FOR = {} to go back.
-local REF_FOR = { Jog = "Sprint", Sprint = "Sprint" }
-local REF = {}
-for gait, clip in REF_FOR do
-	local data = require(script.Parent:WaitForChild("RefGaits"))[clip]
-	local frames = {}
-	for i, row in data.frames do
-		local f = {}
-		for part, v in row do
-			local rot = CFrame.Angles(math.rad(v[#v - 2]), math.rad(v[#v - 1]), math.rad(v[#v]))
-			f[part] = #v == 6 and CFrame.new(v[1], v[2], v[3]) * rot or rot
-		end
-		frames[i] = f
-	end
-	REF[gait] = { frames = frames, speed = data.speed }
-	GAITS[gait].period, GAITS[gait].duty = data.cycle, data.duty
-end
-
 local SAMPLES = 24
 local LAG = 0.09 -- share of a cycle each link of a chain runs behind the one above it
 
@@ -112,9 +92,6 @@ end
 
 -- ground speed (studs/s) the feet match when one cycle takes g.period at stride s
 function GaitClips.Speed(name: string, s: number): number
-	if REF[name] then
-		return REF[name].speed * s
-	end
 	local g = GAITS[name]
 	local duty = g.duty or g.stance
 	local _, _, front = leg(g, 0, s)
@@ -124,17 +101,6 @@ end
 
 -- joint transforms by part name at cycle phase p and stride s
 function GaitClips.Pose(name: string, p: number, s: number): { [string]: CFrame }
-	local ref = REF[name]
-	if ref then
-		local n = #ref.frames
-		local x = (p % 1) * n
-		local i = math.floor(x)
-		local a, b, out = ref.frames[i + 1], ref.frames[(i + 1) % n + 1], {}
-		for part, cf in a do
-			out[part] = cf:Lerp(b[part] or cf, x - i)
-		end
-		return out
-	end
 	local g = GAITS[name]
 	local duty = g.duty or g.stance
 	local _, _, _, midDown = leg(g, duty / 2, s) -- hips sit where the planted leg reaches mid step
